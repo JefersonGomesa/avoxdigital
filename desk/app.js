@@ -323,7 +323,29 @@
   }
   /* When the request was made: the latest Slack message for this card, or the creation time. */
   const reqAt = r => r.requested_at || r.created_at || "";
-  const reqLine = r => reqAt(r) ? `<div class="mv rq" title="Date and time of the latest request, in your local time"><i class="ti ti-clock"></i><span>Requested</span><small>${esc(fStamp(reqAt(r)))}</small></div>` : "";
+  /* Two sources, two looks: orange = request written in Slack; teal = date that came from the Forecast Sheet. */
+  const isSheetU = u => !!u && (u.by === "Forecast Sheet" || /docs\.google\.com\/spreadsheets/.test(u.url || ""));
+  const sheetUs = r => (r.updates || []).filter(isSheetU);
+  const sheetOf = r => r.src === "sheet" || !!r.sheet || sheetUs(r).length > 0;
+  /* The sheet link comes from the data (only signed-in people load it). It is not written in the public code. */
+  const sheetLink = r => { const own = r && ((r.sheet && r.sheet.url) || (sheetUs(r).slice(-1)[0] || {}).url); if (own) return own; for (const x of S.items.requests) { if (x.sheet && x.sheet.url) return x.sheet.url; const u = sheetUs(x).find(u => u.url); if (u) return u.url; } return ""; };
+  const sheetBtn = (r, label) => { const l = sheetLink(r); return l ? `<a class="shb" href="${esc(l)}" target="_blank" rel="noopener" title="Open the Forecast Sheet in a new tab"><i class="ti ti-table"></i><span>${label || "Check sheet"}</span><i class="ti ti-external-link"></i></a>` : ""; };
+  const sheetText = t => String(t || "").replace(/^Forecast Sheet\s*·\s*/, "");
+  const clip = (t, n) => t.length > n ? t.slice(0, n) + "…" : t;
+  /* Card box: the Slack request and the latest sheet date, each with its own header. */
+  function srcBoxes(r) {
+    let h = "";
+    if (r.source_text && r.src !== "sheet") h += `<div class="q sl"><div class="qh"><i class="ti ti-brand-slack"></i><b>Slack request</b><small>${esc(r.requester || "Slack")}${r.created_at ? " · " + esc(fStamp(r.created_at)) : ""}</small></div><span class="qt">${esc(clip(r.source_text, 150))}</span></div>`;
+    if (sheetOf(r)) {
+      const u = sheetUs(r).slice(-1)[0];
+      const text = u ? sheetText(u.text) : r.src === "sheet" ? sheetText(r.source_text) : "Webinar date matches the sheet";
+      const at = u ? u.at : (r.sheet && r.sheet.at) || (r.src === "sheet" ? r.created_at : "");
+      h += `<div class="q sh"><div class="qh"><i class="ti ti-table"></i><b>Sheet date update</b><small>${at ? esc(fStamp(at)) : ""}</small></div><span class="qt">${esc(clip(text, 150))}</span>${sheetBtn(r)}</div>`;
+    }
+    return h;
+  }
+  const reqLine = r => { if (!reqAt(r)) return ""; const u = (r.updates || []).slice(-1)[0], sh = r.src === "sheet" || (isSheetU(u) && u.at === reqAt(r));
+    return `<div class="mv rq${sh ? " sh" : ""}" title="${sh ? "The latest change on this card came from the Forecast Sheet" : "Date and time of the latest request, in your local time"}"><i class="ti ti-${sh ? "table" : "clock"}"></i><span>${sh ? "Sheet update" : "Requested"}</span><small>${esc(fStamp(reqAt(r)))}</small></div>`; };
   /* Column order: a new request (no manual priority yet) goes first, newest first. Cards moved by hand keep their order below. */
   const byRank = (a, b) => ((a.rank == null ? -1 : a.rank) - (b.rank == null ? -1 : b.rank)) || reqAt(b).localeCompare(reqAt(a));
   /* Extra board columns. A card with "col" shows in that column until it is done. */
@@ -366,7 +388,7 @@
       <div style="display:flex;gap:8px;align-items:flex-start">${typeof pos === "number" && r.status !== "done" ? `<span class="rk" title="Priority ${pos + 1}">${pos + 1}</span>` : ""}<div style="flex:1;min-width:0"><div class="cl">${esc(clientName(r.client_id))}</div><div class="sub">${esc(r.title || t.label)}</div></div>${valBtn("requests", r.id)}<button class="chk${r.status === "done" ? " on" : ""}" data-act="quick" data-id="${r.id}" title="${r.status === "done" ? "Reopen" : "Mark as done"}" aria-label="Mark as done">${r.status === "done" ? '<i class="ti ti-check"></i>' : ""}</button></div>
       ${newsHTML(r)}
       ${whenHTML(r)}
-      ${r.source_text ? `<div class="q"><i class="ti ti-${r.src === "sheet" ? "table" : "brand-slack"}"></i><span><b>${esc(r.src === "sheet" ? "Forecast Sheet" : r.requester || "Slack")}:</b> ${esc(r.source_text.length > 150 ? r.source_text.slice(0, 150) + "…" : r.source_text)}</span></div>` : ""}
+      ${srcBoxes(r)}
       ${reqLine(r)}
       ${r.type === "client" && r.status === "new" ? startBox(get("clients", r.client_id)) : ""}
       ${p.n ? `<div class="bar"><b style="width:${p.pct}%"></b></div>` : ""}
@@ -588,9 +610,10 @@
     });
     dem.sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))); fin.sort((a, b) => String(b.dat || "").localeCompare(String(a.dat || "")));
     const row = (x, done) => { const r = x.r, t = typeOf(r), p = prog(r.checklist), isU = !!x.u, open = !isU && !done && S.lsteps && S.lsteps[r.id];
-      return `<div class="panel dm${done ? " done" : ""}${!done && r.news ? " y" : ""}"><button class="chk${done ? " on" : ""}" data-act="dtick" data-id="${r.id}"${isU ? ` data-u="${x.i}"` : ""} title="${done ? "Reopen" : "Mark as done"}" aria-label="${done ? "Reopen" : "Mark as done"}">${done ? '<i class="ti ti-check"></i>' : ""}</button>
-        <div class="dmb"><div class="dmh"><b data-i18n>${esc(x.by || "ClickLab")}</b><small data-i18n>${esc(x.at ? fStamp(x.at) : "")}</small>${isU ? `<span class="pill a">Added in Slack</span>` : `<span class="pill o"><i class="ti ${t.icon}"></i>${esc(t.label)}</span>`}${done ? (x.dat ? `<span class="pill g"><i class="ti ti-check"></i><span data-i18n>${esc(fDate(x.dat))}</span></span>` : "") : stChip(r)}
-          <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">${asg(r).map(n => `<span class="av" title="${esc(n)}">${esc(initials(n))}</span>`).join("")}${x.url ? `<a class="x" href="${esc(x.url)}" target="_blank" rel="noopener" title="Open in Slack"><i class="ti ti-brand-slack"></i></a>` : ""}<button class="btn sm ghost" data-act="open" data-id="${r.id}" title="Open request" aria-label="Open request"><i class="ti ti-arrow-up-right"></i></button></span></div>
+      const sh = isU ? isSheetU(x.u) : r.src === "sheet", lnk = sh ? sheetLink(r) : x.url;
+      return `<div class="panel dm${done ? " done" : ""}${!done && r.news ? " y" : ""}${sh ? " shrow" : ""}"><button class="chk${done ? " on" : ""}" data-act="dtick" data-id="${r.id}"${isU ? ` data-u="${x.i}"` : ""} title="${done ? "Reopen" : "Mark as done"}" aria-label="${done ? "Reopen" : "Mark as done"}">${done ? '<i class="ti ti-check"></i>' : ""}</button>
+        <div class="dmb"><div class="dmh"><b data-i18n>${esc(x.by || "ClickLab")}</b><small data-i18n>${esc(x.at ? fStamp(x.at) : "")}</small>${sh ? `<span class="pill sh"><i class="ti ti-table"></i>From the sheet</span>` : isU ? `<span class="pill a"><i class="ti ti-brand-slack"></i>Added in Slack</span>` : `<span class="pill o"><i class="ti ${t.icon}"></i>${esc(t.label)}</span>`}${done ? (x.dat ? `<span class="pill g"><i class="ti ti-check"></i><span data-i18n>${esc(fDate(x.dat))}</span></span>` : "") : stChip(r)}
+          <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">${asg(r).map(n => `<span class="av" title="${esc(n)}">${esc(initials(n))}</span>`).join("")}${lnk ? `<a class="x${sh ? " sh" : ""}" href="${esc(lnk)}" target="_blank" rel="noopener" title="${sh ? "Open the Forecast Sheet" : "Open in Slack"}"><i class="ti ti-${sh ? "table" : "brand-slack"}"></i></a>` : ""}<button class="btn sm ghost" data-act="open" data-id="${r.id}" title="Open request" aria-label="Open request"><i class="ti ti-arrow-up-right"></i></button></span></div>
           <div class="dmt cl">${esc(r.title || t.label)}${evUTC(r) && !isU ? ` <small>· webinar ${esc(fDay(evUTC(r), r.event_tz || "America/Chicago"))}</small>` : ""}</div>
           ${x.text ? `<div class="dmx">${mentions(x.text)}</div>` : ""}
           ${!isU && !done ? `<div class="dmf"><button class="btn sm ghost" data-act="lsteps" data-id="${r.id}"><i class="ti ti-chevron-${open ? "up" : "down"}"></i><span>Steps</span><b data-i18n>${p.d} / ${p.n}</b></button>${valPill(r)}${valBtn("requests", r.id, true)}</div>` : ""}
@@ -684,13 +707,14 @@
         <div><span class="lab">Waiting on</span><select class="sel" data-f="waiting_on" ${A}>${memberOpts(r.waiting_on, "Nobody")}</select></div>
         ${cols().length ? `<div><span class="lab">Column</span><select class="sel" data-colsel="${r.id}">${opt("", "By status", (colOf(r) || {}).id || "")}${cols().map(c => opt(c.id, c.label + (c.owner ? " · " + c.owner : ""), (colOf(r) || {}).id || "")).join("")}</select></div>` : ""}
       </div>
-      <div class="sec panel"><h3><i class="ti ti-broadcast"></i>Webinar date and time</h3>
+      <div class="sec panel"><h3><i class="ti ti-broadcast"></i>Webinar date and time${sheetOf(r) ? `<span style="margin-left:auto;letter-spacing:0;text-transform:none">${sheetBtn(r)}</span>` : ""}</h3>
         <div style="display:grid;grid-template-columns:1.2fr 1fr 1.2fr;gap:8px">
           <input type="date" class="inp" value="${esc(r.event_date || "")}" data-f="event_date" ${A}><input type="time" class="inp" value="${esc(r.event_time || "")}" data-f="event_time" ${A}>
           <select class="sel" data-f="event_tz" ${A}>${zoneOpts(r.event_tz || "America/Chicago")}</select></div>
         <div id="tzbox">${tzHTML(r)}</div></div>
-      ${r.source_text ? `<div class="sec cm" style="border-color:rgba(255,109,41,.35)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--laranja);font-size:16px"></i><b>${esc(r.requester || "Slack")}</b>${esc(fStamp(reqAt(r)))}${r.slack_url ? `<a href="${esc(r.slack_url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(r.source_text)}</div>` : ""}
-      ${(r.updates || []).map(u => `<div class="sec cm" style="border-color:rgba(255,200,97,.4)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--ambar);font-size:16px"></i><b>${esc(u.by || "Slack")}</b>${esc(fStamp(u.at))}<span class="pill a" style="margin-left:8px">Added in Slack</span>${u.url ? `<a href="${esc(u.url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(u.text || "")}</div>`).join("")}
+      ${r.source_text && r.src !== "sheet" ? `<div class="srch sl"><i class="ti ti-brand-slack"></i><span>Requests from Slack</span></div><div class="sec cm" style="border-color:rgba(255,109,41,.35)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--laranja);font-size:16px"></i><b>${esc(r.requester || "Slack")}</b>${esc(fStamp(r.created_at || reqAt(r)))}${r.slack_url ? `<a href="${esc(r.slack_url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(r.source_text)}</div>` : ""}
+      ${(r.updates || []).filter(u => !isSheetU(u)).map(u => `<div class="sec cm" style="border-color:rgba(255,200,97,.4)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--ambar);font-size:16px"></i><b>${esc(u.by || "Slack")}</b>${esc(fStamp(u.at))}<span class="pill a" style="margin-left:8px">Added in Slack</span>${u.url ? `<a href="${esc(u.url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(u.text || "")}</div>`).join("")}
+      ${sheetOf(r) ? `<div class="srch sh"><i class="ti ti-table"></i><span>Date updates from the Forecast Sheet</span>${sheetBtn(r)}</div><div class="sec cm shl">${[...(r.src === "sheet" && r.source_text ? [{ at: r.created_at, text: r.source_text }] : []), ...sheetUs(r)].map(u => `<div class="shr"><small>${u.at ? esc(fStamp(u.at)) : ""}</small><span>${esc(sheetText(u.text))}</span></div>`).join("") || `<div class="shr"><span>The webinar date on this card matches the sheet.</span></div>`}</div>` : ""}
       <div class="folds">
       ${fold("val", "ti-shield-check", "Validation", r.validation ? valPill(r) : `<span class="pill">Not run yet</span>`, () => r.validation ? valBody(r) : `<div class="note" style="margin:0">Click Validate at the top of this request.</div>`)}
       ${(c => c && (r.type === "client" || missing(c).length) ? fold("pin", missing(c).length ? "ti-alert-triangle" : "ti-circle-check", "Needed from Pineda to launch", `<span class="pill ${missing(c).length ? "r" : "g"}" data-i18n>${(c.requirements || []).length - missing(c).length} / ${(c.requirements || []).length}</span>`, () => pinedaBox(c)) : "")(get("clients", r.client_id))}
