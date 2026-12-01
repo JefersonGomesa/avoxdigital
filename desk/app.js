@@ -58,7 +58,8 @@
   }
   function tzHTML(r) {
     const u = evUTC(r), gc = get("clients", r.client_id), gz = gc && gc.ghl_tz;
-    const gn = gz ? `<div class="note gzn"><i class="ti ti-world"></i> <span>GHL time zone</span>: <b data-i18n>${esc(zName(gz))} (${esc(zAbbr(gz))})</b>${u != null && r.event_time ? ` · <span>In GHL</span>: <b data-i18n>${esc(fDay(u, gz))} · ${esc(fTime(u, gz))}</b>` : ""}</div>` : "";
+    /* The client's time zone (the one set in the client's GHL account), editable here. It saves on the client record. */
+    const gn = gc ? `<div class="ctz${gz ? "" : " no"}"><label class="tzb${gz ? "" : " no"}" title="The time zone set inside this client's GHL account. Changing it here changes it on the client."><i class="ti ti-world"></i><span>Client time zone (GHL)</span><select data-f="ghl_tz" data-k="clients" data-id="${gc.id}">${gzOpts(gz)}</select></label>${gz ? (u != null && r.event_time ? `<span class="ctzt"><span>In the client's zone</span>: <b data-i18n>${esc(fDay(u, gz))} · ${esc(fTime(u, gz))} ${esc(gAbbr(gz))}</b></span>` : "") : `<span class="ctzt"><i class="ti ti-alert-triangle"></i> <span>Not set. Check Settings › Business Profile in the client's GHL account.</span></span>`}</div>` : "";
     if (u == null) return `<div class="note">Pick a date to see the time in every zone.</div>` + gn;
     const cells = ZONES.filter(z => z[1] !== "MT" || r.event_tz === z[0]).slice(0, 3).map(z => [z[2], z[0], false]);
     if (!cells.some(c => c[1] === MYZ)) cells.push([MYLABEL, MYZ, BR]);
