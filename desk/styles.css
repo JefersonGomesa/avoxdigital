@@ -635,3 +635,15 @@ a.btn{text-decoration:none;color:var(--branco)}
 .ixg b{font-weight:600}
 .ixw{display:block;margin-top:6px;padding:6px 9px;border-radius:8px;background:rgba(255,200,97,.09);color:var(--ambar);font-size:12px}
 .ixsteps{margin:0 0 10px;padding-left:20px;font-size:13px;line-height:1.6}
+
+/* Client page tabs and the GHL Custom Values table */
+.ctabs{margin:0 0 16px}
+.ctabs .step .n{background:var(--grafite);color:var(--branco);border-radius:10px;padding:0 6px;font-size:11px;font-weight:600}
+.ctabs .step:not(.on) .n{background:var(--borda)}
+.cvt td{vertical-align:middle}
+.cvt td .bare{width:100%;min-width:120px}
+.cvt .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--brasa)}
+.cvk{display:flex;align-items:center;gap:4px}
+.cvp .add{margin-top:10px}
+.cvt td .bare.mono{min-width:270px}
+.cvt td:nth-child(4) .bare{min-width:260px}

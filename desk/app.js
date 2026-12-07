@@ -478,7 +478,8 @@
     return `<div class="top"><button class="btn ghost" data-act="clients"><i class="ti ti-arrow-left"></i>Clients</button><h1>${esc(c.name)}</h1>
       ${ghlBtn(c, true)}<label class="tzb${c.ghl_tz ? "" : " no"}" title="The time zone set inside this client's GHL account. It shows on the cards, the checklist and the request."><i class="ti ti-world"></i><span>GHL time zone</span><select data-f="ghl_tz" data-k="clients" data-id="${c.id}">${gzOpts(c.ghl_tz)}</select></label>${valPill(c)}${valBtn("clients", c.id, true)}<button class="btn" data-act="new" data-client="${c.id}"><i class="ti ti-plus"></i>New request</button><button class="btn ghost" data-act="delclient" data-id="${c.id}"><i class="ti ti-trash"></i></button></div>
       ${c.validation ? `<div style="margin-bottom:16px">${valReport(c)}</div>` : ""}
-      <div class="two"><div>
+      <div class="steps ctabs"><button class="step${S.ctab !== "cv" ? " on" : ""}" data-act="ctab" data-t="main"><i class="ti ti-layout-columns"></i><span>Overview</span></button><button class="step${S.ctab === "cv" ? " on" : ""}" data-act="ctab" data-t="cv"><i class="ti ti-variable"></i><span>GHL Custom Values</span><b class="n" data-i18n>${(c.cvals || []).length}</b></button></div>
+      ${S.ctab === "cv" ? cvHTML(c) : `<div class="two"><div>
         <div class="panel reqp${missing(c).length ? " bad" : ""}" style="margin-bottom:16px"><h3><i class="ti ti-${missing(c).length ? "alert-triangle" : "circle-check"}"></i><span>Needed from Pineda to launch</span><span class="pill ${missing(c).length ? "r" : "g"}" data-i18n style="margin-left:auto;letter-spacing:0;text-transform:none">${(c.requirements || []).filter(x => x.done).length} / ${(c.requirements || []).length}</span></h3>
           <div class="note" style="margin:0 0 8px">Check an item when Pineda sends it. Paste the link beside it.</div>
           ${Array.isArray(c.requirements) ? listHTML("clients", c.id, "requirements", "Add something Pineda must send") : `<button class="btn sm" data-act="reqinit" data-id="${c.id}"><i class="ti ti-plus"></i><span>Create the list</span></button>`}</div>
@@ -496,7 +497,17 @@
           <div class="w"><span class="lab">Notes</span><textarea class="txt" style="min-height:150px" data-f="notes" data-k="clients" data-id="${c.id}" placeholder="Brand colours, rules, anything the team must know">${esc(c.notes || "")}</textarea></div></div></div>
         <div class="panel" style="margin-top:16px"><h3><i class="ti ti-link"></i>Links</h3>${linksHTML("clients", c.id)}</div>
         <div class="panel" style="margin-top:16px"><h3><i class="ti ti-history"></i>History</h3><div id="chbox">${histList(S.items.activity.filter(a => a.client_id === c.id))}</div></div>
-      </div></div>`;
+      </div></div>`}`;
+  }
+  /* GHL Custom Values tab: the name in GHL, the key to paste in pages and automations, the current value and when to change it. Saved on the client as cvals. */
+  function cvHTML(c) {
+    const l = c.cvals || [], I = (it, f, ph, cls) => `<input class="bare${cls ? " " + cls : ""}" value="${esc(it[f] || "")}" placeholder="${ph}" data-li="${f}" data-k="clients" data-id="${c.id}" data-fld="cvals" data-it="${it.id}">`;
+    return `<div class="panel cvp"><h3><i class="ti ti-variable"></i><span>GHL Custom Values</span>${c.ghl ? `<a class="btn sm" style="margin-left:auto;letter-spacing:0;text-transform:none" href="${esc(c.ghl.replace(/\/dashboard.*$/, "/settings/custom_values"))}" target="_blank" rel="noopener"><i class="ti ti-external-link"></i><span>Open in GHL</span></a>` : ""}</h3>
+      <div class="note" style="margin:0 0 10px">GHL › Settings › Custom Values${c.ghl_name ? " · " + esc(c.ghl_name) : ""}. Change the value in GHL first, then here.</div>
+      <div class="tbw"><table class="tb cvt"><thead><tr><th>Name in GHL</th><th>Key</th><th>Current value</th><th>When to change</th><th></th></tr></thead><tbody>
+      ${l.map(it => `<tr><td>${I(it, "label", "Name")}</td><td><div class="cvk">${I(it, "key", "{{custom_values.…}}", "mono")}${it.key ? `<button class="x" data-act="cvcopy" data-v="${esc(it.key)}" title="Copy the key" aria-label="Copy the key"><i class="ti ti-copy"></i></button>` : ""}</div></td><td>${I(it, "url", "Empty")}</td><td>${I(it, "when", "When to change it")}</td><td><button class="x" data-act="lidel" data-k="clients" data-id="${c.id}" data-fld="cvals" data-it="${it.id}" aria-label="Remove"><i class="ti ti-x"></i></button></td></tr>`).join("") || `<tr><td colspan="5"><div class="empty">No custom values yet</div></td></tr>`}
+      </tbody></table></div>
+      <div class="add"><button class="btn sm" data-act="cvadd" data-id="${c.id}"><i class="ti ti-plus"></i>Add custom value</button></div></div>`;
   }
   function vCalendar() {
     if (!S.cal) { const t = today().split("-"); S.cal = { y: +t[0], m: +t[1] - 1 }; }
@@ -911,6 +922,9 @@
     dsort(d) { const D = dashState(); if (D.sort === d.c) D.dir = -D.dir; else { D.sort = d.c; D.dir = 1; } renderMain(); },
     dcol(d) { const D = dashState(); D.cols = D.cols.includes(d.c) ? D.cols.filter(x => x !== d.c) : DCOLS.map(c => c[0]).filter(x => x === d.c || D.cols.includes(x)); try { localStorage.setItem("voxdesk-dcols", JSON.stringify(D.cols)); } catch (e) {} renderMain(); },
     clients() { S.client = null; renderMain(); },
+    ctab(d) { S.ctab = d.t; renderMain(); },
+    cvadd(d) { const o = get("clients", d.id); if (!o) return; o.cvals = o.cvals || []; o.cvals.push({ id: uid(), label: "", key: "", url: "", when: "" }); save("clients", o); log("added a GHL custom value", null, o.id); renderMain(); },
+    async cvcopy(d) { try { await navigator.clipboard.writeText(d.v); toast("Key copied"); } catch (x) { toast("Select the key and copy it"); } },
     cal(d) { if (d.d === "0") S.cal = null; else { let m = S.cal.m + +d.d, y = S.cal.y; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } S.cal = { y, m }; } renderMain(); },
     new(d) { const c = d.client && get("clients", d.client); S.modal = { type: "launch", client_id: d.client || "", title: "", event_date: "", event_time: "", event_tz: (c && c.tz) || "America/Chicago", due_date: "", link: "", details: "", newname: "", newbrand: "" }; renderOver(); },
     ntype(d) { S.modal.type = d.t; renderOver(); },
@@ -1500,7 +1514,7 @@ ${ixKit("$DESK_MAX_TOKEN")}`;
       if (/^event_/.test(d.f) && $("#tzbox")) $("#tzbox").innerHTML = tzHTML(o);
       renderMain(); if (d.f === "type" || d.f === "waiting_on" || d.f === "ghl_tz" || d.f === "client_id") renderOver(); void old; return;
     }
-    if (d.li) { const o = get(d.k, d.id), it = (o[d.fld] || []).find(x => x.id === d.it); if (it && it[d.li] !== t.value.trim()) { const was = it[d.li] || ""; it[d.li] = t.value.trim(); save(d.k, o); log("edited the " + (d.li === "url" ? "link" : "name") + ' of "' + it.label + '"', d.k === "requests" ? o.id : null, d.k === "requests" ? o.client_id : o.id, was, it[d.li]); if (d.li === "url") render(); else renderMain(); } }
+    if (d.li) { const o = get(d.k, d.id), it = (o[d.fld] || []).find(x => x.id === d.it); if (it && it[d.li] !== t.value.trim()) { const was = it[d.li] || ""; it[d.li] = t.value.trim(); save(d.k, o); log("edited the " + (d.fld === "cvals" ? ({ label: "name", key: "key", url: "value", when: "when to change" })[d.li] + " of the custom value" : d.li === "url" ? "link" : "name") + ' of "' + it.label + '"', d.k === "requests" ? o.id : null, d.k === "requests" ? o.client_id : o.id, was, it[d.li]); if (d.li === "url" && d.fld !== "cvals") render(); else renderMain(); } }
   });
   document.addEventListener("mousemove", e => {
     const h = e.target.closest && e.target.closest(".hit[data-tip]"), tip = $("#dtip"); if (!tip) return;
