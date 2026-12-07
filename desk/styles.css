@@ -549,3 +549,73 @@ a.btn{text-decoration:none;color:var(--branco)}
 .lkr .lnk small{color:var(--cinza);font-size:11px}
 .lkr .lnk:hover .cl{color:var(--laranja)}
 .fold .fg{margin-top:4px}
+
+/* ---------- Claude AI tab (fichas) ---------- */
+.aiadd{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;padding:10px;border:1px solid var(--borda);border-radius:12px;background:rgba(0,0,0,.15)}
+.aihd{margin-bottom:16px}
+.aih1{display:flex;align-items:center;gap:10px}
+.aih1 .ttl{font-size:20px;font-weight:500;flex:1;min-width:0}
+.aimeta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--cinza)}
+.aigrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;align-items:start}
+@media (max-width:1280px){.aigrid{grid-template-columns:minmax(0,1fr)}}
+.aiph{display:flex;align-items:center;gap:8px;margin:16px 2px 8px;font-size:12px;color:var(--branco);font-weight:500}
+.aiph:first-of-type{margin-top:2px}
+.aiph span{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--laranja)}
+.ais{display:flex;gap:10px;padding:10px;border:1px solid var(--borda);border-radius:14px;margin-bottom:8px;background:rgba(255,255,255,.02)}
+.ais.cur{border-color:rgba(255,109,41,.6);background:rgba(255,109,41,.07)}
+.ais.review{border-color:rgba(255,200,97,.45)}
+.ais.changes{border-color:rgba(255,122,122,.5)}
+.ais.approved{opacity:.78}
+.aisn{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;background:var(--vidro2);color:var(--cinza)}
+.ais.cur .aisn{background:var(--laranja);color:var(--grafite)}
+.ais.approved .aisn{background:var(--verde);color:var(--grafite)}
+.ais.review .aisn{background:var(--ambar);color:var(--grafite)}
+.ais.changes .aisn{background:var(--vermelho);color:var(--grafite)}
+.aisb{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.aish{display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer;min-height:26px}
+.aish b{font-weight:500;font-size:14px}
+.aich{margin-left:auto;color:var(--cinza)}
+.aisw{font-size:12.5px;color:var(--cinza);line-height:1.5}
+.aisf{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:rgba(255,122,122,.1);color:var(--vermelho);font-size:12.5px}
+.aisx{display:flex;gap:8px;align-items:center}
+.aisb .txt{min-height:0}
+.aiwho{font-size:11.5px;color:var(--cinza)}
+.aisa{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.aisa:empty{display:none}
+.aifb{display:flex;flex-direction:column;gap:8px}
+.aif{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (max-width:900px){.aif{grid-template-columns:minmax(0,1fr)}}
+.aipg td{padding:6px 5px}
+.aipg .inp,.aipg .sel{padding:6px 8px;font-size:12.5px;min-width:96px}
+.aipg td.c{text-align:center}
+.aipg input[type=checkbox]{accent-color:var(--laranja);width:16px;height:16px}
+/* ---------- Integrações tab ---------- */
+.ixgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+@media (max-width:1280px){.ixgrid{grid-template-columns:minmax(0,1fr)}}
+.ixc h3 .pill{margin-left:auto;letter-spacing:0;text-transform:none}
+.ixl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--borda);font-size:12.5px}
+.ixl>span{color:var(--cinza)}
+.ixl b{font-weight:500;text-align:right;word-break:break-word}
+.ixkey{display:inline-flex;align-items:center;gap:6px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.ixkey small{font-family:inherit;color:var(--cinza);font-size:11px}
+.ixkey.no{color:var(--cinza);font-family:inherit}
+.ixmsg{font-size:12.5px;margin:0 0 10px;line-height:1.5}
+.ixmsg small{display:block;color:var(--cinza);font-size:11px}
+.ixpaste{display:flex;gap:8px;margin-top:10px}
+.ixpaste .inp{flex:1;min-width:0}
+.ixa{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ixtok{margin-bottom:16px;border-color:rgba(255,200,97,.55);background:rgba(255,200,97,.07)}
+.ixtok h3{color:var(--ambar)}
+.ixcode{display:flex;gap:10px;align-items:center}
+.ixcode code{flex:1;min-width:0;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.35);font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all;user-select:all}
+.ixpre{margin:0;padding:12px;border-radius:12px;background:rgba(0,0,0,.3);font-family:ui-monospace,Menlo,monospace;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;color:var(--branco)}
+.ixjobs td{vertical-align:top;font-size:12.5px}
+.ixjobs td small{display:block;color:var(--cinza);font-size:11px;margin-top:2px}
+.ixjobs td.c{text-align:center}
+.ixres a{display:inline-flex;align-items:center;gap:4px;margin:0 8px 4px 0;font-size:12px}
+.ixerr{color:var(--vermelho)}
+.ixnote{color:var(--cinza);font-size:11.5px;margin-top:4px}
+.ixfile{margin-top:8px}
+.ixfile b{font-size:11.5px;font-weight:500}
+.ixfile pre{margin:4px 0 0;max-height:260px;overflow:auto;padding:8px;border-radius:8px;background:rgba(0,0,0,.3);font-size:11px;white-space:pre-wrap;word-break:break-word}
+.ixnew{margin-top:4px}

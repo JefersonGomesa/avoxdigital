@@ -786,9 +786,9 @@
 
   /* ---------- render ---------- */
   function renderMain() {
-    const v = { board: vBoard, clients: vClients, calendar: vCalendar, history: vHistory, dash: vDash, list: vList, notes: vNotes, access: vAccess }[S.view === "access" && !isOwner() ? "board" : S.view]();
+    const v = { board: vBoard, clients: vClients, calendar: vCalendar, history: vHistory, dash: vDash, list: vList, notes: vNotes, access: vAccess, claude: vClaude, integ: vInteg }[(S.view === "access" && !isOwner()) || ((S.view === "claude" || S.view === "integ") && !isAI()) ? "board" : S.view]();
     $("#main").innerHTML = v;
-    const h1 = $("#main .top h1"); if (h1 && window.DESK_HELP) h1.insertAdjacentHTML("beforeend", `<button class="ibtn" data-act="help" data-h="${S.view}" title="How this screen works" aria-label="How this screen works"><i class="ti ti-info-circle"></i></button>`);
+    const h1 = $("#main .top h1"); if (h1 && window.DESK_HELP && S.view !== "claude" && S.view !== "integ") h1.insertAdjacentHTML("beforeend", `<button class="ibtn" data-act="help" data-h="${S.view}" title="How this screen works" aria-label="How this screen works"><i class="ti ti-info-circle"></i></button>`);
     const n = S.items.requests.filter(r => r.status === "new").length;
     document.querySelectorAll(".nav").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
     $("#nnew").textContent = n || ""; $("#nnew").style.display = n ? "" : "none";
@@ -806,7 +806,7 @@
     if (!$("#main")) {
       $("#app").innerHTML = `<div class="shell"><aside class="side">
         <div class="brand"><img src="assets/vox-simbolo.svg" alt="Vox Digital"><div><b>VOX</b><span>Desk</span></div></div>
-        ${[["board", "ti-layout-kanban", "Requests"], ["clients", "ti-users", "Clients"], ["list", "ti-list-check", "Checklist"], ["dash", "ti-chart-bar", "Dashboard"], ["notes", "ti-notebook", "Notes"], ["calendar", "ti-calendar", "Calendar"], ["history", "ti-history", "History"], ...(isOwner() ? [["access", "ti-user-shield", "Access"]] : [])].map(n => `<button class="nav" data-act="view" data-v="${n[0]}"><i class="ti ${n[1]}"></i><span>${n[2]}</span>${n[0] === "board" ? '<b class="n" id="nnew"></b>' : ""}</button>`).join("")}
+        ${[["board", "ti-layout-kanban", "Requests"], ["clients", "ti-users", "Clients"], ["list", "ti-list-check", "Checklist"], ["dash", "ti-chart-bar", "Dashboard"], ["notes", "ti-notebook", "Notes"], ["calendar", "ti-calendar", "Calendar"], ["history", "ti-history", "History"], ...(isAI() ? [["claude", "ti-sparkles", "Claude AI"], ["integ", "ti-plug-connected", "Integrations"]] : []), ...(isOwner() ? [["access", "ti-user-shield", "Access"]] : [])].map(n => `<button class="nav" data-act="view" data-v="${n[0]}"><i class="ti ${n[1]}"></i><span>${n[2]}</span>${n[0] === "board" ? '<b class="n" id="nnew"></b>' : ""}</button>`).join("")}
         <button class="btn sm" data-act="lang" style="margin:0 6px 0;align-self:flex-start" title="Trocar o idioma da interface · Switch the interface language"><i class="ti ti-language"></i><span data-i18n>${window.DESK_I18N && window.DESK_I18N.get() === "pt" ? "Português · EN" : "English · PT"}</span></button>
         <button class="btn sm ghost" data-act="help" data-h="all" style="margin:6px 6px 0;align-self:flex-start"><i class="ti ti-help-circle"></i><span>Help</span></button>
         <div id="online" style="margin:auto 6px 10px"></div>
@@ -1068,8 +1068,352 @@
       const { error } = await sb.auth.signInWithOtp({ email: e, options: { emailRedirectTo: location.origin + location.pathname } });
       loginScreen(error ? "Could not send the link. Try again in a minute." : "", error ? null : e);
     },
-    async logout() { if (LIVE) await sb.auth.signOut(); localStorage.removeItem("voxdesk-me"); U.stack = []; P.loaded = false; P.notes = []; P.ai = []; S.me = null; $("#app").innerHTML = ""; loginScreen(); },
+    async logout() { if (LIVE) await sb.auth.signOut(); localStorage.removeItem("voxdesk-me"); U.stack = []; P.loaded = false; P.notes = []; P.ai = []; AIS.loaded = false; AIS.list = []; AIS.cur = null; IX.loaded = false; IX.token = null; IX.jobs = []; IX.log = []; IX.secrets = {}; S.me = null; $("#app").innerHTML = ""; loginScreen(); },
   };
+
+  /* ---------- Claude AI: one build sheet (ficha) per client for the GitHub → GHL process ----------
+     Only Jeferson and Alex see this tab. Data: table desk_ai (RLS allows the same 2 emails only).
+     Each ficha has the funnel data, the table of funnel steps and 16 stages. Jeferson approves the stages in order. */
+  const AI_USERS = ["jeferson@clicklabpro.com", "alex@clicklabpro.com"];
+  const myMail = () => ((S.me && S.me.email) || "").toLowerCase();
+  const isAI = () => AI_USERS.includes(myMail());
+  const canApprove = () => myMail() === OWNER;
+  const AI_PHASES = ["Ficha e conteúdo", "GitHub e host", "GHL", "Conferência e publicação"];
+  const AI_STAGES = [
+    [0, "ficha", "Ficha do funil completa", "Todos os steps estão na tabela da ficha, em ordem. Cada step tem o elemento nativo, o redirecionamento e o uso de nome do lead e de Custom Values."],
+    [0, "copy", "Copy e assets recebidos", "A copy de cada step e os assets do Drive estão na pasta do cliente. As cores da marca e a fonte estão confirmadas."],
+    [0, "max_req", "HTML pedido ao Max", "O pedido ao Max tem a copy, as cores, a fonte e a lista de blocos de cada step (bloco 1 acima do form, bloco 2 abaixo)."],
+    [0, "max_ok", "HTML recebido e revisado", "Cada bloco abre em 1440 px e em 375 px sem erro e segue o PADRAO_LAYOUT. O texto é igual à copy."],
+    [1, "github", "Artefato no GitHub", "A pasta do cliente existe no GitHub. Ela tem bloco1.html e bloco2.html de cada step e o config.json (data, hora, fuso e links)."],
+    [1, "host", "Host publicando", "A URL de cada bloco abre no navegador. Uma alteração no GitHub aparece no host em até 2 minutos."],
+    [2, "funil", "Funil criado no GHL", "O funil está na subconta certa. Os steps têm os nomes e as URLs da ficha. SEO, favicon e domínio estão certos."],
+    [2, "loader", "Loaders instalados", "Cada step tem o Custom Code do bloco 1 e do bloco 2 no lugar certo. A página mostra o conteúdo do host."],
+    [2, "forms", "Forms e surveys nativos", "Os forms e surveys têm os campos, os campos ocultos e as perguntas obrigatórias. O visual combina com os blocos."],
+    [2, "redir", "Redirecionamentos e regras", "Cada form leva para o step certo. A regra de qualificação manda cada lead para a página certa."],
+    [2, "values", "Nome do lead e Custom Values", "Os textos com o nome do lead estão em elementos nativos. Os Custom Values têm a mesma data do config.json."],
+    [2, "auto", "Automação montada", "A automação do evento está montada em Draft, com as datas, os textos e os links do cliente."],
+    [3, "e2e", "Teste de ponta a ponta", "Um lead de teste passou por todos os steps. O contato, as tags e o workflow estão certos no GHL."],
+    [3, "valid", "Validação", "O Validate (nível 1) e o validador-lancamento (nível 2) deram APROVADO."],
+    [3, "publish", "Publicação", "O Jefferson aprovou a publicação. As páginas e a automação estão publicadas."],
+    [3, "change", "Teste de alteração pelo GitHub", "Uma alteração de texto feita só no GitHub apareceu na página publicada, sem login no GHL."],
+  ];
+  const AI_ST = { todo: ["A fazer", ""], doing: ["Em andamento", "o"], review: ["Feito · aguardando aprovação", "a"], changes: ["Ajuste pedido", "r"], approved: ["Aprovado", "g"] };
+  const AI_KINDS = [["optin", "Optin"], ["thanks", "Thank You"], ["more", "Continuação do cadastro"], ["replay", "Recording / Replay"], ["application", "Application"], ["calendar", "Calendar"], ["confirm", "Confirmation"], ["disq", "Disqualified"], ["homework", "Homework"], ["other", "Outra"]];
+  const AI_NATIVE = [["", "Escolha"], ["form", "Form"], ["survey", "Survey"], ["calendar", "Calendário"], ["video", "Vídeo do GHL"], ["none", "Nenhum"]];
+  const AIS = { list: [], loaded: false, busy: false, err: "", cur: null, open: {}, fix: null, adding: false };
+
+  async function aiLoad() {
+    if (AIS.busy) return; AIS.busy = true;
+    if (LIVE) {
+      const { data, error } = await sb.from("desk_ai").select("id,data").eq("kind", "ficha");
+      AIS.err = error ? "Não foi possível carregar as fichas." : "";
+      if (!error) AIS.list = data.map(r => Object.assign({}, r.data, { id: r.id }));
+    } else { try { AIS.list = JSON.parse(localStorage.getItem("voxdesk-ai")) || []; } catch (e) { AIS.list = []; } }
+    AIS.busy = false; AIS.loaded = true;
+    if (!AIS.list.some(f => f.id === AIS.cur)) AIS.cur = (AIS.list.find(f => f.status !== "done") || AIS.list[0] || {}).id || null;
+    const a = document.activeElement;
+    if (S.view === "claude" && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest("#main"))) renderMain();
+  }
+  async function aiSave(f, text) {
+    if (text) (f.log = f.log || []).push({ at: now(), by: S.me.name, text });
+    f.updated_at = now(); f.updated_by = S.me.name;
+    if (!LIVE) { try { localStorage.setItem("voxdesk-ai", JSON.stringify(AIS.list)); } catch (e) {} return; }
+    const data = Object.assign({}, f); delete data.id;
+    const { error } = await sb.from("desk_ai").upsert({ id: f.id, kind: "ficha", data, updated_at: now(), updated_by: S.me.email });
+    if (error) toast("Não foi possível salvar a ficha.");
+  }
+  const aiCur = () => AIS.list.find(f => f.id === AIS.cur);
+  const aiSt = (f, k) => { f.st = f.st || {}; return f.st[k] = f.st[k] || { status: "todo" }; };
+  const aiNext = f => AI_STAGES.findIndex(s => aiSt(f, s[1]).status !== "approved");
+  const aiDone = f => AI_STAGES.filter(s => aiSt(f, s[1]).status === "approved").length;
+  const aiPill = st => `<span class="pill ${AI_ST[st][1]}">${st === "approved" ? '<i class="ti ti-check"></i>' : ""}${AI_ST[st][0]}</span>`;
+
+  function vClaude() {
+    if (!isAI()) return vBoard();
+    if (!AIS.loaded) { setTimeout(aiLoad, 0); return `<div class="top"><h1>Claude AI</h1></div><div class="empty">Carregando…</div>`; }
+    const l = AIS.list.slice().sort((a, b) => (a.status === "done") - (b.status === "done") || String(b.created_at || "").localeCompare(String(a.created_at || ""))), f = aiCur(), N = AI_STAGES.length;
+    const side = l.map(x => { const i = aiNext(x), d = aiDone(x); return `<button class="lcl${x.id === AIS.cur ? " on" : ""}" data-act="aipick" data-id="${x.id}"><span style="flex:1;min-width:0"><b class="cl">${esc(x.name)}</b><small>${i < 0 ? "Cliente completo" : "Etapa " + (i + 1) + " · " + esc(AI_STAGES[i][2])}</small><span class="bar" style="margin-top:6px"><b style="width:${Math.round(d / N * 100)}%"></b></span></span><span class="pill ${i < 0 ? "g" : "o"}">${d}/${N}</span></button>`; }).join("");
+    const add = AIS.adding ? `<div class="aiadd"><input class="inp" id="ainame" placeholder="Nome da ficha (ex.: Gospel Homes · Webinar)" autocomplete="off"><select class="sel" id="aiclient">${opt("", "Cliente do Desk (opcional)", "")}${S.items.clients.slice().sort((a, b) => a.name.localeCompare(b.name)).map(c => opt(c.id, c.name + (c.brand ? " · " + c.brand : ""), "")).join("")}</select><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm ghost" data-act="ainew">Cancelar</button><button class="btn sm pri" data-act="aicreate"><i class="ti ti-check"></i>Criar ficha</button></div></div>` : "";
+    return `<div class="aiv" data-i18n><div class="top"><h1>Claude AI</h1><span class="pill"><i class="ti ti-lock"></i><span>Só Jefferson e Alex veem esta aba</span></span>${AIS.err ? `<span class="pill r">${esc(AIS.err)}</span>` : ""}<button class="btn sm ghost" data-act="aiload" title="Buscar as mudanças feitas pelo Claude ou pelo Alex"><i class="ti ti-refresh"></i><span>Atualizar</span></button><button class="btn pri" data-act="ainew"><i class="ti ti-plus"></i>Nova ficha</button></div>
+      <div class="lgrid"><div class="panel lside"><h3><i class="ti ti-files"></i><span>Fichas</span></h3>${add}${side || (AIS.adding ? "" : `<div class="empty">Nenhuma ficha ainda.</div>`)}
+        <div class="note">1 ficha = 1 cliente completo. O Claude faz cada etapa e coloca a prova. O Jefferson aprova as etapas em ordem.</div></div>
+      <div>${f ? aiFicha(f) : `<div class="panel"><div class="empty">Clique em "Nova ficha" para começar.</div></div>`}</div></div></div>`;
+  }
+
+  function aiFicha(f) {
+    const N = AI_STAGES.length, ni = aiNext(f), d = aiDone(f), I = f.info || {}, c = f.client_id && get("clients", f.client_id);
+    const fld = (k, lab, ph, type) => `<div class="w"><span class="lab">${lab}</span><input class="inp" ${type ? `type="${type}" ` : ""}data-aif="info.${k}" value="${esc(I[k] || "")}" placeholder="${esc(ph || "")}" autocomplete="off" spellcheck="false"></div>`;
+    const lnk = v => /^https?:\/\//.test(v || "") ? `<a class="x" href="${esc(v)}" target="_blank" rel="noopener" title="Abrir"><i class="ti ti-external-link"></i></a>` : "";
+    const stage = (s, i) => {
+      const k = s[1], o = aiSt(f, k), cur = i === ni, open = cur || o.status === "review" || o.status === "changes" || AIS.open[f.id + k];
+      const who = [o.done_by ? `Feito por ${esc(o.done_by)} · ${esc(fStamp(o.done_at))}` : "", o.approved_by ? `Aprovado por ${esc(o.approved_by)} · ${esc(fStamp(o.approved_at))}` : ""].filter(Boolean).join(" · ");
+      let act = "";
+      if (o.status === "review") {
+        if (canApprove()) act = cur ? `<button class="btn sm pri" data-act="aiok" data-k="${k}"><i class="ti ti-check"></i>Aprovar</button><button class="btn sm" data-act="aifix" data-k="${k}"><i class="ti ti-arrow-back-up"></i>Pedir ajuste</button>` : `<span class="note" style="margin:0">Aprove antes a etapa ${ni + 1}.</span><button class="btn sm" data-act="aifix" data-k="${k}"><i class="ti ti-arrow-back-up"></i>Pedir ajuste</button>`;
+        else act = `<span class="note" style="margin:0">Aguardando a aprovação do Jeferson.</span>`;
+      } else if (o.status === "approved") { if (canApprove()) act = `<button class="btn sm ghost" data-act="aireopen" data-k="${k}"><i class="ti ti-rotate"></i>Reabrir</button>`; }
+      else act = `${o.status === "todo" ? `<button class="btn sm ghost" data-act="aistart" data-k="${k}"><i class="ti ti-player-play"></i>Começar</button>` : ""}<button class="btn sm" data-act="aidone" data-k="${k}"><i class="ti ti-circle-check"></i>Marcar como feito</button>`;
+      const fix = AIS.fix === k ? `<div class="aifb"><textarea class="txt" id="aifbt" rows="2" placeholder="O que precisa mudar nesta etapa?"></textarea><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm ghost" data-act="aifix" data-k="">Cancelar</button><button class="btn sm pri" data-act="aifixgo" data-k="${k}">Enviar ajuste</button></div></div>` : "";
+      return `${i === 0 || AI_STAGES[i - 1][0] !== s[0] ? `<div class="aiph"><span>Fase ${s[0] + 1}</span>${esc(AI_PHASES[s[0]])}</div>` : ""}
+        <div class="ais ${o.status}${cur ? " cur" : ""}"><div class="aisn">${o.status === "approved" ? '<i class="ti ti-check"></i>' : i + 1}</div>
+        <div class="aisb"><div class="aish" data-act="aiopen" data-k="${k}"><b>${esc(s[2])}</b>${aiPill(o.status)}${cur ? `<span class="pill o">Etapa atual</span>` : ""}${o.evidence && !open ? lnk(o.evidence) : ""}<i class="ti ti-chevron-${open ? "up" : "down"} aich"></i></div>
+        ${open ? `<div class="aisw">${esc(s[3])}</div>
+          ${o.status === "changes" && o.feedback ? `<div class="aisf"><i class="ti ti-message-exclamation"></i><span>${esc(o.feedback)}</span></div>` : ""}
+          <div class="aisx"><input class="inp" data-aif="st.${k}.evidence" value="${esc(o.evidence || "")}" placeholder="Link da prova (página, commit, print, relatório)" autocomplete="off" spellcheck="false">${lnk(o.evidence)}</div>
+          <textarea class="txt" data-aif="st.${k}.note" rows="${Math.min(10, Math.max(2, String(o.note || "").split("\n").length + 1))}" placeholder="O que foi feito, o que falta, o que foi decidido">${esc(o.note || "")}</textarea>
+          ${who ? `<div class="aiwho">${who}</div>` : ""}<div class="aisa">${act}</div>${fix}` : who ? `<div class="aiwho">${who}</div>` : ""}</div></div>`;
+    };
+    const P = f.pages || [];
+    const ck = (p, k) => `<input type="checkbox" data-aif="pg.${p.id}.${k}"${p[k] ? " checked" : ""}>`;
+    const rows = P.map((p, i) => `<tr><td>${i + 1}</td><td><input class="inp" data-aif="pg.${p.id}.name" value="${esc(p.name || "")}" placeholder="Nome do step"></td><td><input class="inp" data-aif="pg.${p.id}.path" value="${esc(p.path || "")}" placeholder="/optin"></td>
+      <td><select class="sel" data-aif="pg.${p.id}.kind">${AI_KINDS.map(x => opt(x[0], x[1], p.kind || "other")).join("")}</select></td><td><select class="sel" data-aif="pg.${p.id}.native">${AI_NATIVE.map(x => opt(x[0], x[1], p.native || "")).join("")}</select></td>
+      <td><input class="inp" data-aif="pg.${p.id}.form" value="${esc(p.form || "")}" placeholder="Nome no GHL"></td><td><input class="inp" data-aif="pg.${p.id}.next" value="${esc(p.next || "")}" placeholder="Para onde vai o lead"></td>
+      <td class="c">${ck(p, "lead_name")}</td><td class="c">${ck(p, "custom_values")}</td><td class="c">${ck(p, "video")}</td>
+      <td class="c" style="white-space:nowrap"><button class="btn sm ghost" data-act="aipgmv" data-id="${p.id}" data-d="-1" aria-label="Subir"${i ? "" : " disabled"}><i class="ti ti-arrow-up"></i></button><button class="btn sm ghost" data-act="aipgdel" data-id="${p.id}" aria-label="Apagar"><i class="ti ti-trash"></i></button></td></tr>`).join("");
+    const gaps = P.filter(p => !p.native || !p.next).length;
+    return `<div class="panel aihd"><div class="aih1"><input class="bare ttl" data-aif="name" value="${esc(f.name || "")}" placeholder="Nome da ficha"><span class="pill ${ni < 0 ? "g" : "o"}">${ni < 0 ? "Cliente completo" : "Etapa " + (ni + 1) + " de " + N}</span></div>
+        <div class="bar"><b style="width:${Math.round(d / N * 100)}%"></b></div>
+        <div class="aimeta"><span>${d} de ${N} etapas aprovadas</span>${c ? `<button class="btn sm ghost" data-act="client" data-id="${c.id}" data-go="1"><i class="ti ti-user"></i><span class="cl">${esc(c.name)}</span></button>` : ""}<span>Criada por ${esc(f.created_by || "—")}${f.created_at ? " · " + esc(fStamp(f.created_at)) : ""}</span>${canApprove() ? `<button class="btn sm ghost" data-act="aidel" style="margin-left:auto" title="Apagar esta ficha"><i class="ti ti-trash"></i><span>Apagar ficha</span></button>` : ""}</div></div>
+      <div class="aigrid"><div class="panel"><h3><i class="ti ti-list-numbers"></i><span>Etapas</span></h3>${AI_STAGES.map(stage).join("")}</div>
+      <div><div class="panel"><h3><i class="ti ti-id"></i><span>Dados do cliente</span></h3><div class="aif">
+          <div class="w"><span class="lab">Cliente do Desk</span><select class="sel" data-aif="client_id">${opt("", "Nenhum", f.client_id || "")}${clientOpts(f.client_id || "")}</select></div>
+          ${fld("ghl", "Conta GHL e subconta", "ClickLab · Vox Digital")}${fld("location", "Location ID", "8DuBtGMDwYhV58gMQFDl")}
+          ${fld("funnel", "Funil", "Nome do funil no GHL")}${fld("funnel_id", "Funnel ID", "ID na URL do funil")}${fld("domain", "Domínio", "webinar.cliente.com")}
+          ${fld("repo", "Repositório GitHub", "https://github.com/…")}${fld("folder", "Pasta do cliente", "clientes/nome-do-cliente")}${fld("host", "URL do host", "https://paginas…/cliente/")}
+          ${fld("max", "Conversa com o Max", "Link ou nome da conversa")}${fld("event_date", "Data do evento", "", "date")}${fld("event_time", "Hora do evento", "", "time")}
+          <div class="w"><span class="lab">Fuso do evento</span><select class="sel" data-aif="info.event_tz">${gzOpts(I.event_tz || "")}</select></div></div>
+        <div class="w" style="margin-top:10px"><span class="lab">Notas</span><textarea class="txt" data-aif="info.notes" rows="3" placeholder="Regras do cliente, decisões, o que falta da Pineda">${esc(I.notes || "")}</textarea></div></div>
+      <div class="panel" style="margin-top:16px"><h3><i class="ti ti-history"></i><span>Histórico da ficha</span></h3>${(f.log || []).slice().reverse().slice(0, 40).map(x => `<div class="hist"><time>${esc(fStamp(x.at))}</time><span><b>${esc(x.by)}</b> ${esc(x.text)}</span></div>`).join("") || `<div class="empty">Nada ainda.</div>`}</div></div></div>
+      <div class="panel" style="margin-top:16px"><h3><i class="ti ti-route"></i><span>Steps do funil</span>${gaps ? `<span class="pill a" title="Steps sem elemento nativo ou sem redirecionamento">${gaps} incompletos</span>` : ""}<button class="btn sm" data-act="aipgadd" style="margin-left:auto"><i class="ti ti-plus"></i><span>Adicionar step</span></button></h3>
+        <div class="tbw"><table class="tb aipg"><thead><tr><th>#</th><th>Step</th><th>URL</th><th>Tipo</th><th>Elemento nativo</th><th>Form / survey</th><th>Depois do envio</th><th title="A página mostra o nome do lead">Nome</th><th title="A página usa Custom Values">C. Values</th><th title="Uma automação usa o vídeo do GHL">Vídeo</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="11"><div class="empty">Nenhum step ainda. Adicione os steps na ordem do funil.</div></td></tr>`}</tbody></table></div>
+        <div class="note">Nome = a página mostra o nome do lead (precisa de elemento nativo). C. Values = a página usa Custom Values (a data vai também no config.json). Vídeo = uma automação usa o vídeo do GHL.</div></div>`;
+  }
+
+  function aiChange(t, d) {
+    const f = aiCur(); if (!f) return;
+    const p = d.aif.split("."), v = t.type === "checkbox" ? t.checked : t.value;
+    if (p[0] === "name") { if (!String(v).trim() || f.name === v.trim()) return; const was = f.name; f.name = v.trim(); aiSave(f, `renomeou a ficha ("${was}" → "${f.name}")`); return renderMain(); }
+    if (p[0] === "client_id") { f.client_id = v; aiSave(f, "ligou a ficha ao cliente " + (v ? clientName(v) : "nenhum")); return renderMain(); }
+    if (p[0] === "info") { f.info = f.info || {}; if ((f.info[p[1]] || "") === v) return; f.info[p[1]] = v; return aiSave(f); }
+    if (p[0] === "st") { const o = aiSt(f, p[1]); if ((o[p[2]] || "") === v) return; o[p[2]] = v; aiSave(f); if (p[2] === "evidence") renderMain(); return; }
+    if (p[0] === "pg") { const g = (f.pages || []).find(x => x.id === p[1]); if (!g || g[p[2]] === v) return; g[p[2]] = v; aiSave(f); if (p[2] === "native" || p[2] === "next") renderMain(); }
+  }
+  const aiMove = (f, k, status, text, extra) => { const o = aiSt(f, k), s = AI_STAGES.find(x => x[1] === k); Object.assign(o, { status }, extra || {}); AIS.fix = null; aiSave(f, text + ' a etapa "' + s[2] + '"'); renderMain(); };
+  Object.assign(A, {
+    aiload() { AIS.loaded = false; renderMain(); },
+    aipick(d) { AIS.cur = d.id; AIS.fix = null; renderMain(); },
+    ainew() { AIS.adding = !AIS.adding; renderMain(); const n = $("#ainame"); if (n) n.focus(); },
+    aicreate() {
+      const n = ($("#ainame").value || "").trim(), cid = $("#aiclient").value; if (!n) return $("#ainame").focus();
+      const f = { id: uid(), name: n, client_id: cid || "", status: "active", created_at: now(), created_by: S.me.name, info: {}, pages: [], st: {}, log: [] };
+      AIS.list.push(f); AIS.cur = f.id; AIS.adding = false; aiSave(f, "criou a ficha"); renderMain();
+    },
+    aiopen(d) { const f = aiCur(); if (!f) return; const k = f.id + d.k; AIS.open[k] = !AIS.open[k]; renderMain(); },
+    aistart(d) { const f = aiCur(); if (f) aiMove(f, d.k, "doing", "começou"); },
+    aidone(d) { const f = aiCur(); if (f) aiMove(f, d.k, "review", "marcou como feita", { done_by: S.me.name, done_at: now(), feedback: "" }); },
+    aiok(d) { const f = aiCur(); if (!f || !canApprove()) return; aiMove(f, d.k, "approved", "aprovou", { approved_by: S.me.name, approved_at: now() }); if (aiNext(f) < 0 && f.status !== "done") { f.status = "done"; aiSave(f, "concluiu o cliente: todas as etapas aprovadas"); renderMain(); } },
+    aifix(d) { AIS.fix = d.k || null; renderMain(); const t = $("#aifbt"); if (t) t.focus(); },
+    aifixgo(d) { const f = aiCur(), v = ($("#aifbt").value || "").trim(); if (!f || !canApprove()) return; if (!v) return $("#aifbt").focus(); aiMove(f, d.k, "changes", "pediu ajuste em", { feedback: v, approved_by: "", approved_at: "" }); },
+    aireopen(d) { const f = aiCur(); if (!f || !canApprove()) return; f.status = "active"; aiMove(f, d.k, "review", "reabriu", { approved_by: "", approved_at: "" }); },
+    aipgadd() { const f = aiCur(); if (!f) return; (f.pages = f.pages || []).push({ id: uid(), name: "", path: "", kind: "other", native: "", form: "", next: "" }); aiSave(f, "adicionou um step ao funil"); renderMain(); const l = document.querySelectorAll('.aipg [data-aif$=".name"]'); if (l.length) l[l.length - 1].focus(); },
+    aipgdel(d) { const f = aiCur(); if (!f) return; const g = (f.pages || []).find(x => x.id === d.id); if (!g || ((g.name || g.path) && !confirm('Apagar o step "' + (g.name || g.path) + '"?'))) return; f.pages = f.pages.filter(x => x.id !== d.id); aiSave(f, 'apagou o step "' + (g.name || g.path || "sem nome") + '"'); renderMain(); },
+    aipgmv(d) { const f = aiCur(); if (!f) return; const l = f.pages || [], i = l.findIndex(x => x.id === d.id), j = i + (+d.d); if (i < 0 || j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; aiSave(f, "mudou a ordem dos steps"); renderMain(); },
+    async aidel() {
+      const f = aiCur(); if (!f || !canApprove() || !confirm('Apagar a ficha "' + f.name + '"? Esta ação não pode ser desfeita.')) return;
+      AIS.list = AIS.list.filter(x => x.id !== f.id); AIS.cur = (AIS.list[0] || {}).id || null;
+      if (LIVE) { const { error } = await sb.from("desk_ai").delete().eq("id", f.id); if (error) toast("Não foi possível apagar a ficha."); } else try { localStorage.setItem("voxdesk-ai", JSON.stringify(AIS.list)); } catch (e) {}
+      renderMain();
+    },
+  });
+  window.addEventListener("focus", () => { if (S.me && S.view === "claude" && isAI() && AIS.loaded) aiLoad(); });
+
+  /* ---------- Integrações: Max (ClickLab AI), GitHub and webhook. Only Jeferson and Alex see this tab. ----------
+     Keys go to the Edge Function desk-integrations, which saves them in desk_secrets. The browser never reads a key back:
+     it sees only the last 4 characters. Max talks to the Desk through the Edge Function desk-max (queue desk_max_jobs). */
+  const IX = { loaded: false, busy: false, err: "", ints: {}, secrets: {}, jobs: [], log: [], token: null, adding: false, show: {} };
+  const IX_URL = LIVE ? CFG.supabaseUrl.replace(/\/$/, "") + "/functions/v1/desk-max" : "https://<projeto>.supabase.co/functions/v1/desk-max";
+  const IX_JOB = { pending: ["Na fila", "a"], taken: ["Com o Max", "o"], delivered: ["Entregue", "g"], error: ["Erro", "r"], cancelled: ["Cancelado", ""] };
+  const IX_EV = { max_online: "O Max ficou online", max_token_new: "gerou um token novo para o Max", webhook_secret_new: "gerou um segredo novo para o webhook", github_token_set: "salvou o token do GitHub", github_test: "testou o GitHub", webhook_test: "testou o webhook", webhook_notify: "avisou o Max pelo webhook", secret_deleted: "apagou uma chave", config_github: "mudou os dados do GitHub", config_webhook: "mudou a URL do webhook", config_max: "mudou os dados do Max", job_taken: "O Max pegou o pedido", job_delivered: "O Max entregou o pedido", job_error: "O Max deu erro no pedido" };
+  const ixDemo = () => { let d = null; try { d = JSON.parse(localStorage.getItem("voxdesk-ix")); } catch (e) {} return d || { ints: { max: { id: "max", status: "off", message: "Sem token. Gere o token do Max.", config: {} }, github: { id: "github", status: "off", message: "Sem token do GitHub.", config: {} }, webhook: { id: "webhook", status: "off", message: "Opcional. Sem URL.", config: {} } }, secrets: {}, jobs: [], log: [] }; };
+  const ixDemoSave = () => { try { localStorage.setItem("voxdesk-ix", JSON.stringify({ ints: IX.ints, secrets: IX.secrets, jobs: IX.jobs, log: IX.log })); } catch (e) {} };
+  const ixAgo = iso => { if (!iso) return "nunca"; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "agora" : m < 60 ? "há " + m + " min" : m < 1440 ? "há " + Math.round(m / 60) + " h" : fStamp(iso); };
+  function ixMax() {
+    const m = IX.ints.max || {}, seen = m.last_seen ? (Date.now() - Date.parse(m.last_seen)) / 60000 : null;
+    if (!IX.secrets.max_token) return ["Sem token", "", "off"];
+    if (seen != null && seen <= 3) return ["Online", "g", "ok"];
+    if (seen != null) return ["Offline · último contato " + ixAgo(m.last_seen), "r", "down"];
+    return ["Aguardando o primeiro contato", "a", "wait"];
+  }
+
+  async function ixFn(action, extra) {
+    if (!LIVE) return ixFake(action, extra || {});
+    const { data, error } = await sb.functions.invoke("desk-integrations", { body: Object.assign({ action }, extra || {}) });
+    if (error) { let m = ""; try { m = (await error.context.json()).message || ""; } catch (e) {} return { error: m || "Não foi possível falar com o servidor." }; }
+    return data || {};
+  }
+  function ixFake(action, x) {
+    const t = now(), l4 = s => s.slice(-4), lg = (event, detail) => IX.log.unshift({ at: t, source: "desk", event, detail: Object.assign({ by: S.me.name }, detail || {}) });
+    if (action === "gen_token") { const tok = (x.name === "max_token" ? "vxmax_" : "vxwh_") + "demo" + Math.random().toString(36).slice(2, 12); IX.secrets[x.name] = { name: x.name, last4: l4(tok), updated_at: t, updated_by: S.me.name }; if (x.name === "max_token") Object.assign(IX.ints.max, { status: "waiting", last_seen: null }); lg(x.name === "max_token" ? "max_token_new" : "webhook_secret_new", { last4: l4(tok) }); ixDemoSave(); return { token: tok, last4: l4(tok) }; }
+    if (action === "set_secret") { IX.secrets[x.name] = { name: x.name, last4: l4(x.value), updated_at: t, updated_by: S.me.name }; Object.assign(IX.ints.github, { status: "error", message: "Modo demo: o teste do GitHub só roda no Desk publicado.", last_check: t }); lg("github_token_set", { last4: l4(x.value) }); ixDemoSave(); return { last4: l4(x.value) }; }
+    if (action === "del_secret") { delete IX.secrets[x.name]; if (x.name === "max_token") Object.assign(IX.ints.max, { status: "off", last_seen: null }); lg("secret_deleted", { name: x.name }); ixDemoSave(); return { ok: true }; }
+    if (action === "set_config") { IX.ints[x.id].config = Object.assign({}, IX.ints[x.id].config, x.config); lg("config_" + x.id, {}); ixDemoSave(); return { ok: true }; }
+    if (action === "test") { Object.assign(IX.ints[x.id], { status: "error", message: "Modo demo: o teste só roda no Desk publicado.", last_check: t }); ixDemoSave(); return { ok: false, message: "Modo demo: o teste só roda no Desk publicado." }; }
+    return { ok: false };
+  }
+
+  async function ixLoad(quiet) {
+    if (IX.busy) return; IX.busy = true;
+    if (!AIS.loaded) await aiLoad();
+    if (LIVE) {
+      const [st, jb, lg] = await Promise.all([ixFn("status"), sb.from("desk_max_jobs").select("id,ficha_id,title,step,status,brief,result,error,attempts,created_at,created_by,taken_at,delivered_at").order("created_at", { ascending: false }).limit(60), sb.from("desk_int_log").select("id,at,source,event,detail").order("at", { ascending: false }).limit(60)]);
+      IX.err = st.error || jb.error || lg.error ? "Não foi possível carregar tudo. Clique em Atualizar." : "";
+      if (!st.error) { IX.ints = {}; (st.integrations || []).forEach(r => IX.ints[r.id] = r); IX.secrets = {}; (st.secrets || []).forEach(r => IX.secrets[r.name] = r); }
+      if (!jb.error) IX.jobs = jb.data; if (!lg.error) IX.log = lg.data;
+    } else { const d = ixDemo(); Object.assign(IX, d); }
+    IX.busy = false; IX.loaded = true;
+    const a = document.activeElement;
+    if (S.view === "integ" && !(quiet && a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest("#main"))) renderMain();
+  }
+  setInterval(() => { if (S.me && S.view === "integ" && isAI() && IX.loaded && !document.hidden) ixLoad(true); }, 30000);
+  window.addEventListener("focus", () => { if (S.me && S.view === "integ" && isAI() && IX.loaded) ixLoad(true); });
+
+  function vInteg() {
+    if (!isAI()) return vBoard();
+    if (!IX.loaded) { setTimeout(ixLoad, 0); return `<div class="top"><h1>Integrações</h1></div><div class="empty">Carregando…</div>`; }
+    const I = IX.ints, sec = IX.secrets, mx = ixMax(), gh = I.github || {}, wh = I.webhook || {}, G = gh.config || {}, W = wh.config || {}, M = (I.max || {}).config || {};
+    const key = n => sec[n] ? `<span class="ixkey"><i class="ti ti-key"></i>••••${esc(sec[n].last4 || "")}<small>${esc(sec[n].updated_by || "")} · ${esc(fStamp(sec[n].updated_at))}</small></span>` : `<span class="ixkey no"><i class="ti ti-key-off"></i>Sem chave</span>`;
+    const inp = (id, k, lab, v, ph) => `<label class="w"><span class="lab">${lab}</span><input class="inp" data-ixc="${id}" data-k="${k}" value="${esc(v || "")}" placeholder="${esc(ph || "")}" autocomplete="off" spellcheck="false"></label>`;
+    const stp = (st, ok) => `<span class="pill ${st === "ok" ? "g" : st === "error" ? "r" : st === "waiting" ? "a" : ""}">${esc(ok)}</span>`;
+    const pend = IX.jobs.filter(j => j.status === "pending").length, taken = IX.jobs.filter(j => j.status === "taken").length;
+    const tokBox = IX.token ? `<div class="panel ixtok"><h3><i class="ti ti-alert-triangle"></i><span>Copie agora: este ${IX.token.name === "max_token" ? "token do Max" : "segredo do webhook"} não aparece de novo</span></h3>
+      <div class="ixcode"><code id="ixtokv">${esc(IX.token.token)}</code><button class="btn sm pri" data-act="ixcopy" data-t="ixtokv"><i class="ti ti-copy"></i><span>Copiar</span></button></div>
+      <div class="note">${IX.token.name === "max_token" ? "Mande este token para quem cuida da máquina do Max. Ele coloca o token na configuração do Max. O Desk guarda só uma impressão do token: ninguém consegue ler o token de novo, nem o Desk." : "Coloque este segredo no webhook do Max. O Desk envia o segredo no cabeçalho Authorization: Bearer."}</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sm" data-act="ixtokok"><i class="ti ti-check"></i><span>Já copiei</span></button></div></div>` : "";
+
+    const cMax = `<div class="panel ixc"><h3><i class="ti ti-robot"></i><span>Max · ClickLab AI</span>${stp(mx[2] === "ok" ? "ok" : mx[2] === "down" ? "error" : mx[2] === "wait" ? "waiting" : "off", mx[0])}</h3>
+      <div class="ixl"><span>Último contato</span><b>${esc(ixAgo((I.max || {}).last_seen))}</b></div>
+      <div class="ixl"><span>Agente</span><b>${esc(M.agent || "—")}</b></div>
+      <div class="ixl"><span>Fila</span><b>${pend} na fila · ${taken} com o Max</b></div>
+      <div class="ixl"><span>Token</span>${key("max_token")}</div>
+      <div class="aif" style="margin-top:10px">${inp("max", "machine", "Máquina", M.machine, "Ex.: Mac do Alex")}${inp("max", "owner", "Responsável", M.owner, "Quem cuida do Max")}</div>
+      <div class="ixa"><button class="btn sm pri" data-act="ixgen" data-n="max_token"><i class="ti ti-key"></i><span>${sec.max_token ? "Gerar token novo" : "Gerar token do Max"}</span></button>${sec.max_token ? `<button class="btn sm ghost" data-act="ixdel" data-n="max_token"><i class="ti ti-trash"></i><span>Apagar token</span></button>` : ""}</div>
+      <div class="note">Online = o Max fez contato nos últimos 3 minutos. O Max consulta a fila a cada 1 minuto.</div></div>`;
+
+    const cGh = `<div class="panel ixc"><h3><i class="ti ti-brand-github"></i><span>GitHub</span>${stp(gh.status, gh.status === "ok" ? "Conectado" : gh.status === "error" ? "Com erro" : "Desligado")}</h3>
+      <div class="ixmsg">${esc(gh.message || "")}${gh.last_check ? `<small>Teste: ${esc(ixAgo(gh.last_check))}</small>` : ""}</div>
+      <div class="aif">${inp("github", "repo", "Repositório", G.repo, "dono/nome")}${inp("github", "branch", "Branch", G.branch, "main")}${inp("github", "path", "Pasta base", G.path, "clientes")}</div>
+      <div class="ixl" style="margin-top:10px"><span>Token</span>${key("github_token")}</div>
+      <div class="ixpaste"><input class="inp" type="password" id="ixghtok" placeholder="Cole aqui o token do GitHub (github_pat_…)" autocomplete="off" spellcheck="false"><button class="btn sm pri" data-act="ixghsave"><i class="ti ti-device-floppy"></i><span>Salvar</span></button></div>
+      <div class="ixa"><button class="btn sm" data-act="ixtest" data-id="github"><i class="ti ti-plug-connected"></i><span>Testar</span></button>${sec.github_token ? `<button class="btn sm ghost" data-act="ixdel" data-n="github_token"><i class="ti ti-trash"></i><span>Apagar token</span></button>` : ""}</div>
+      <div class="note">Use um token "fine-grained" com acesso só a este repositório e a permissão Contents = Read and write. O HTML que o Max entrega vai para Pasta base / pasta do cliente.</div></div>`;
+
+    const cWh = `<div class="panel ixc"><h3><i class="ti ti-webhook"></i><span>Webhook do Max</span>${stp(wh.status, wh.status === "ok" ? "Respondendo" : wh.status === "error" ? "Com erro" : "Opcional")}</h3>
+      <div class="ixmsg">${esc(wh.message || "")}${wh.last_check ? `<small>Teste: ${esc(ixAgo(wh.last_check))}</small>` : ""}</div>
+      <div class="aif" style="grid-template-columns:1fr">${inp("webhook", "url", "URL do webhook", W.url, "https://…")}</div>
+      <div class="ixl" style="margin-top:10px"><span>Segredo</span>${key("webhook_secret")}</div>
+      <div class="ixa"><button class="btn sm" data-act="ixtest" data-id="webhook"><i class="ti ti-plug-connected"></i><span>Testar</span></button><button class="btn sm ghost" data-act="ixgen" data-n="webhook_secret"><i class="ti ti-key"></i><span>${sec.webhook_secret ? "Gerar segredo novo" : "Gerar segredo"}</span></button></div>
+      <div class="note">Só é necessário se a máquina do Max tiver um endereço público. Sem webhook, o Max consulta a fila a cada 1 minuto e nada se perde.</div></div>`;
+
+    const fname = id => { const f = AIS.list.find(x => x.id === id); return f ? f.name : ""; };
+    const res = j => {
+      const r = j.result || {}, gh = r.github, files = r.files || [];
+      if (j.status === "error") return `<span class="ixerr">${esc(j.error || "")}</span>`;
+      if (j.status !== "delivered") return "—";
+      const cm = gh && gh.commits ? gh.commits.filter(c => c.url).map(c => `<a href="${esc(c.url)}" target="_blank" rel="noopener" title="${esc(c.path)}"><i class="ti ti-git-commit"></i>${esc(c.path.split("/").pop())}</a>`).join(" ") : "";
+      const inq = files.filter(x => x.content);
+      return `${cm}${inq.length ? `<button class="btn sm ghost" data-act="ixhtml" data-id="${j.id}"><i class="ti ti-code"></i><span>${inq.length} arquivo${inq.length > 1 ? "s" : ""} na fila</span></button>` : ""}${r.note ? `<div class="ixnote">${esc(r.note)}</div>` : ""}${IX.show[j.id] ? inq.map(x => `<div class="ixfile"><b>${esc(x.path)}</b><pre>${esc(x.content)}</pre></div>`).join("") : ""}`;
+    };
+    const rows = IX.jobs.map(j => `<tr><td><b>${esc(j.title)}</b>${j.step ? `<small>${esc(j.step)}</small>` : ""}</td><td>${j.ficha_id ? `<button class="btn sm ghost" data-act="ixficha" data-id="${esc(j.ficha_id)}">${esc(fname(j.ficha_id) || "Ficha")}</button>` : "—"}</td>
+      <td><span class="pill ${IX_JOB[j.status][1]}">${IX_JOB[j.status][0]}</span>${j.attempts > 1 ? `<small>${j.attempts} tentativas</small>` : ""}</td><td>${esc(j.created_by || "")}<small>${esc(fStamp(j.created_at))}</small></td><td>${j.delivered_at ? esc(fStamp(j.delivered_at)) : "—"}</td><td class="ixres">${res(j)}</td>
+      <td class="c" style="white-space:nowrap">${j.status === "pending" || j.status === "taken" ? `<button class="btn sm ghost" data-act="ixjob" data-id="${j.id}" data-s="cancelled" title="Cancelar"><i class="ti ti-x"></i></button>` : `<button class="btn sm ghost" data-act="ixjob" data-id="${j.id}" data-s="pending" title="Mandar de novo para a fila"><i class="ti ti-refresh"></i></button>`}</td></tr>`).join("");
+    const add = IX.adding ? `<div class="aiadd ixnew"><div class="aif"><label class="w"><span class="lab">Ficha</span><select class="sel" id="ixjf">${opt("", "Nenhuma", AIS.cur || "")}${AIS.list.map(f => opt(f.id, f.name, AIS.cur || "")).join("")}</select></label><label class="w"><span class="lab">Step</span><input class="inp" id="ixjs" placeholder="Ex.: optin" autocomplete="off"></label></div>
+      <label class="w"><span class="lab">Título do pedido</span><input class="inp" id="ixjt" placeholder="Ex.: HTML da Optin (blocos 1 e 2)" autocomplete="off"></label>
+      <label class="w"><span class="lab">Briefing para o Max</span><textarea class="txt" id="ixjb" rows="5" placeholder="Copy, cores, fonte, blocos, referências e o nome de cada arquivo (ex.: optin/bloco1.html)"></textarea></label>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm ghost" data-act="ixadd">Cancelar</button><button class="btn sm pri" data-act="ixjobnew"><i class="ti ti-send"></i>Pôr na fila</button></div></div>` : "";
+
+    const kit = `Endereço: POST ${IX_URL}
+Cabeçalhos: Authorization: Bearer <token do Max> · Content-Type: application/json
+
+1. A cada 1 minuto, pergunte se há pedido:
+{ "action": "next" }
+Sem pedido, a resposta é { "job": null }.
+Com pedido, a resposta traz "job" (id, title, step, brief) e "ficha" (name, info, pages).
+
+2. Quando o HTML estiver pronto, entregue:
+{ "action": "deliver", "id": "<job.id>", "note": "o que foi feito",
+  "files": [ { "path": "optin/bloco1.html", "content": "<section>…</section>" } ] }
+
+3. Se não conseguir fazer o pedido:
+{ "action": "fail", "id": "<job.id>", "error": "motivo" }
+
+Outras ações: { "action": "hello" } diz que o Max está online. { "action": "get", "id": "<job.id>" } lê um pedido de novo.
+
+Regras: de 1 a 30 arquivos por entrega, até 2 MB no total. Caminho só com letras, números, - _ . e /. Um pedido pego e não entregue em 30 minutos volta para a fila.`;
+
+    const logs = IX.log.map(x => { const d = x.detail || {}; return `<div class="hist"><time>${esc(fStamp(x.at))}</time><span><b>${x.source === "max" ? "Max" : esc(d.by || "Desk")}</b> ${esc((IX_EV[x.event] || x.event).replace(/^O Max /, x.source === "max" ? "" : "O Max "))}${d.title ? ` "${esc(d.title)}"` : ""}${d.message ? ` · ${esc(d.message)}` : ""}${d.error ? ` · ${esc(d.error)}` : ""}${d.last4 ? ` · ••••${esc(d.last4)}` : ""}</span></div>`; }).join("");
+
+    return `<div class="ixv" data-i18n><div class="top"><h1>Integrações</h1><span class="pill"><i class="ti ti-lock"></i><span>Só Jefferson e Alex veem esta aba</span></span>${LIVE ? "" : `<span class="pill a">Modo demo: os testes rodam só no Desk publicado</span>`}${IX.err ? `<span class="pill r">${esc(IX.err)}</span>` : ""}<button class="btn sm ghost" data-act="ixload"><i class="ti ti-refresh"></i><span>Atualizar</span></button></div>
+      ${tokBox}<div class="ixgrid">${cMax}${cGh}${cWh}</div>
+      <div class="panel" style="margin-top:16px"><h3><i class="ti ti-stack-2"></i><span>Fila do Max</span>${pend ? `<span class="pill a">${pend} na fila</span>` : ""}<button class="btn sm" data-act="ixadd" style="margin-left:auto"><i class="ti ti-plus"></i><span>Novo pedido</span></button></h3>${add}
+        <div class="tbw"><table class="tb ixjobs"><thead><tr><th>Pedido</th><th>Ficha</th><th>Status</th><th>Criado</th><th>Entregue</th><th>Resultado</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="7"><div class="empty">Nenhum pedido ainda. O Claude põe os pedidos aqui; o Alex e o Jefferson também podem.</div></td></tr>`}</tbody></table></div></div>
+      <div class="aigrid" style="margin-top:16px"><div class="panel"><h3><i class="ti ti-book-2"></i><span>Kit do Max</span><button class="btn sm ghost" data-act="ixcopy" data-t="ixkit" style="margin-left:auto"><i class="ti ti-copy"></i><span>Copiar</span></button></h3>
+        <div class="note" style="margin:0 0 10px">Mande este texto e o token para quem cuida do Max. Ele configura o Max para seguir estes passos.</div><pre class="ixpre" id="ixkit">${esc(kit)}</pre></div>
+        <div class="panel"><h3><i class="ti ti-activity"></i><span>Atividade</span></h3>${logs || `<div class="empty">Nada ainda.</div>`}</div></div></div>`;
+  }
+
+  function ixConfig(id) {
+    const c = {}; document.querySelectorAll(`[data-ixc="${id}"]`).forEach(e => c[e.dataset.k] = e.value.trim());
+    return c;
+  }
+  Object.assign(A, {
+    ixload() { IX.loaded = false; renderMain(); },
+    async ixgen(d) {
+      const had = !!IX.secrets[d.n];
+      if (had && !confirm(d.n === "max_token" ? "Gerar um token novo? O token atual para de funcionar na hora, e o Max fica offline até receber o novo." : "Gerar um segredo novo? O webhook precisa receber o segredo novo.")) return;
+      const r = await ixFn("gen_token", { name: d.n });
+      if (r.error || !r.token) return toast(r.error || "Não foi possível gerar.");
+      IX.token = { name: d.n, token: r.token }; await ixLoad(); renderMain(); window.scrollTo(0, 0);
+    },
+    ixtokok() { IX.token = null; renderMain(); },
+    async ixdel(d) {
+      if (!confirm(d.n === "max_token" ? "Apagar o token do Max? O Max perde o acesso na hora." : "Apagar o token do GitHub? O Max não consegue mais gravar no GitHub.")) return;
+      const r = await ixFn("del_secret", { name: d.n }); if (r.error) toast(r.error); await ixLoad(); renderMain();
+    },
+    async ixghsave() {
+      const i = $("#ixghtok"), v = i ? i.value.trim() : "";
+      if (v.length < 20 || /\s/.test(v)) return toast("Cole o token completo do GitHub.");
+      i.value = ""; toast("Salvando e testando…");
+      const r = await ixFn("set_secret", { name: "github_token", value: v });
+      if (r.error) return toast(r.error);
+      await ixLoad(); renderMain(); toast(r.test ? r.test.message : "Token salvo.");
+    },
+    async ixtest(d) { toast("Testando…"); const r = await ixFn("test", { id: d.id }); await ixLoad(); renderMain(); toast(r.message || r.error || "Teste feito."); },
+    async ixcopy(d) { const e = $("#" + d.t); if (!e) return; try { await navigator.clipboard.writeText(e.textContent); toast("Copiado."); } catch (x) { toast("Selecione o texto e copie."); } },
+    ixadd() { IX.adding = !IX.adding; renderMain(); const t = $("#ixjt"); if (t) t.focus(); },
+    async ixjobnew() {
+      const t = ($("#ixjt") || {}).value || "", b = ($("#ixjb") || {}).value || "", f = ($("#ixjf") || {}).value || "", s = ($("#ixjs") || {}).value || "";
+      if (!t.trim()) return toast("Escreva o título do pedido.");
+      const j = { id: uid(), ficha_id: f || null, title: t.trim(), step: s.trim() || null, status: "pending", brief: { text: b.trim() }, attempts: 0, created_at: now(), created_by: S.me.name };
+      if (LIVE) {
+        const { error } = await sb.from("desk_max_jobs").insert({ id: j.id, ficha_id: j.ficha_id, title: j.title, step: j.step, brief: j.brief, created_by: j.created_by });
+        if (error) return toast("Não foi possível pôr o pedido na fila.");
+        ixFn("notify", { job_id: j.id });
+        const fc = AIS.list.find(x => x.id === j.ficha_id); if (fc) aiSave(fc, `pôs o pedido "${j.title}" na fila do Max`);
+      } else { IX.jobs.unshift(j); ixDemoSave(); }
+      IX.adding = false; await ixLoad(); renderMain(); toast("Pedido na fila do Max.");
+    },
+    async ixjob(d) {
+      const j = IX.jobs.find(x => x.id === d.id); if (!j) return;
+      if (d.s === "cancelled" && !confirm('Cancelar o pedido "' + j.title + '"?')) return;
+      const patch = d.s === "pending" ? { status: "pending", error: null, taken_at: null, updated_at: now() } : { status: "cancelled", updated_at: now() };
+      if (LIVE) { const { error } = await sb.from("desk_max_jobs").update(patch).eq("id", j.id); if (error) return toast("Não foi possível mudar o pedido."); if (d.s === "pending") ixFn("notify", { job_id: j.id }); }
+      else { Object.assign(j, patch); ixDemoSave(); }
+      await ixLoad(); renderMain();
+    },
+    ixhtml(d) { IX.show[d.id] = !IX.show[d.id]; renderMain(); },
+    ixficha(d) { AIS.cur = d.id; S.view = "claude"; renderMain(); },
+    async ixcfg(d) { const r = await ixFn("set_config", { id: d.ixc, config: ixConfig(d.ixc) }); if (r.error) return toast(r.error); if (r.test) toast(r.test.message); await ixLoad(true); },
+  });
 
   document.addEventListener("click", e => {
     const el = e.target.closest("[data-act]"); if (!el) return;
@@ -1105,6 +1449,8 @@
     if (d.ui) { S[d.ui] = t.value; return renderMain(); }
     if (d.colsel) { const r = get("requests", d.colsel); if (r) { setCol(r, t.value); render(); } return; }
     if (d.cf) { const c = get("columns", d.id), v = t.value.trim(); if (c && (c[d.cf] || "") !== v && (d.cf !== "label" || v)) { const was = c[d.cf] || ""; c[d.cf] = v; save("columns", c); if (d.cf !== "color") log("edited the " + (d.cf === "owner" ? "owner" : "name") + ' of the board column "' + c.label + '"', null, null, was, v); render(); } return; }
+    if (d.aif) return aiChange(t, d);
+    if (d.ixc) return A.ixcfg(d);
     if (d.nf) { const n = P.notes.find(x => x.id === d.id); if (n && n[d.nf] !== t.value) { n[d.nf] = t.value; saveNote(n); } return; }
     if (d.dash) { dashState()[d.dash] = t.value; return renderMain(); }
     if (d.f) {
