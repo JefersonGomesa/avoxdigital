@@ -69,6 +69,7 @@
   /* ---------- state + storage ---------- */
   const S = { items: { clients: [], requests: [], comments: [], activity: [], columns: [] }, members: [], me: null, view: "board", open: null, client: null, modal: null, filter: "", cal: null, hfilter: "", live: false, dirty: false };
   const KINDS = ["clients", "requests", "comments", "activity", "columns"];
+  try { S.filter = localStorage.getItem("voxdesk-filter") || ""; } catch (e) {}
   let sb = null;
 
   const local = {
@@ -214,7 +215,7 @@
   const newsOf = c => S.items.requests.filter(r => r.client_id === c.id && r.status !== "done" && r.news).sort((a, b) => String(b.news.at).localeCompare(String(a.news.at)));
   function missBanner() {
     const hot = S.items.clients.filter(c => S.items.requests.some(r => r.client_id === c.id && r.type === "client" && r.status !== "done") && newsOf(c).length);
-    const l = [...new Set([...building(), ...hot])].sort((a, b) => (newsOf(b).length ? 1 : 0) - (newsOf(a).length ? 1 : 0) || a.name.localeCompare(b.name)); if (!l.length) return "";
+    const l = [...new Set([...building(), ...hot])].filter(c => !S.filter || c.id === S.filter).sort((a, b) => (newsOf(b).length ? 1 : 0) - (newsOf(a).length ? 1 : 0) || a.name.localeCompare(b.name)); if (!l.length) return "";
     const mine = S.me.team === "pineda", tot = l.reduce((a, c) => a + missing(c).length, 0);
     return `<div class="missb"><div class="mbh"><i class="ti ti-alert-triangle"></i><b>${mine ? "Waiting on you to launch" : "Waiting on Pineda to launch"}</b><span class="pill r" data-i18n>${tot}</span><button class="btn sm ghost" data-act="mbtog" style="margin-left:auto"><i class="ti ti-chevron-${S.mbOpen ? "up" : "down"}"></i><span>${S.mbOpen ? "Hide" : "Show items"}</span></button></div>
       <div class="mbc">${l.map(c => { const nw = newsOf(c), m = missing(c); return `<button class="mbi${nw.length ? " y" : ""}" data-act="${nw.length ? "open" : "client"}" data-id="${nw.length ? nw[0].id : c.id}" data-go="1" title="${esc(nw.length ? nw[0].news.text || "" : m.map(x => x.label).join("\n"))}">${nw.length ? `<span class="stc y" style="margin:0 6px 0 0"><i></i></span>` : ""}<b class="cl">${esc(c.name)}</b><small class="sub">${esc(c.brand || "")}</small>${m.length ? `<span class="pill ${nw.length ? "a" : "r"}" data-i18n>${m.length}</span>` : `<span class="pill g"><i class="ti ti-check"></i><span>All received</span></span>`}${nw.length ? `<div class="mbn cl"><i class="ti ti-bell-ringing"></i> ${esc((nw[0].news.text || "").slice(0, 90))} · <span data-i18n>${esc(fStamp(nw[0].news.at))}</span></div>` : ""}${S.mbOpen && m.length ? `<ul>${m.map(x => `<li class="cl">${esc(x.label)}</li>`).join("")}</ul>` : ""}</button>`; }).join("")}</div></div>`;
@@ -333,20 +334,6 @@
   const sheetBtn = (r, label) => { const l = sheetLink(r); return l ? `<a class="shb" href="${esc(l)}" target="_blank" rel="noopener" title="Open the Forecast Sheet in a new tab"><i class="ti ti-table"></i><span>${label || "Check sheet"}</span><i class="ti ti-external-link"></i></a>` : ""; };
   const sheetText = t => String(t || "").replace(/^Forecast Sheet\s*·\s*/, "");
   const clip = (t, n) => t.length > n ? t.slice(0, n) + "…" : t;
-  /* Card box: the Slack request and the latest sheet date, each with its own header. */
-  function srcBoxes(r) {
-    let h = "";
-    if (r.source_text && r.src !== "sheet") h += `<div class="q sl"><div class="qh"><i class="ti ti-brand-slack"></i><b>Slack request</b><small>${esc(r.requester || "Slack")}${r.created_at ? " · " + esc(fStamp(r.created_at)) : ""}</small></div><span class="qt">${esc(clip(r.source_text, 150))}</span></div>`;
-    if (sheetOf(r)) {
-      const u = sheetUs(r).slice(-1)[0];
-      const text = u ? sheetText(u.text) : r.src === "sheet" ? sheetText(r.source_text) : "Webinar date matches the sheet";
-      const at = u ? u.at : (r.sheet && r.sheet.at) || (r.src === "sheet" ? r.created_at : "");
-      h += `<div class="q sh"><div class="qh"><i class="ti ti-table"></i><b>Sheet date update</b><small>${at ? esc(fStamp(at)) : ""}</small></div><span class="qt">${esc(clip(text, 150))}</span>${sheetBtn(r)}</div>`;
-    }
-    return h;
-  }
-  const reqLine = r => { if (!reqAt(r)) return ""; const u = (r.updates || []).slice(-1)[0], sh = r.src === "sheet" || (isSheetU(u) && u.at === reqAt(r));
-    return `<div class="mv rq${sh ? " sh" : ""}" title="${sh ? "The latest change on this card came from the Forecast Sheet" : "Date and time of the latest request, in your local time"}"><i class="ti ti-${sh ? "table" : "clock"}"></i><span>${sh ? "Sheet update" : "Requested"}</span><small>${esc(fStamp(reqAt(r)))}</small></div>`; };
   /* Column order: a new request (no manual priority yet) goes first, newest first. Cards moved by hand keep their order below. */
   const byRank = (a, b) => ((a.rank == null ? -1 : a.rank) - (b.rank == null ? -1 : b.rank)) || reqAt(b).localeCompare(reqAt(a));
   /* Extra board columns. A card with "col" shows in that column until it is done. */
@@ -381,48 +368,94 @@
   }
   const stChip = r => { const s = stateOf(r); return `<span class="stc ${s[0]}"><i></i><span>${s[1]}</span></span>`; };
   const newsHTML = (r, full) => r.news ? `<div class="nw${full ? " sec" : ""}"><i class="ti ti-bell-ringing"></i><span><b>${esc(r.news.by || "Slack")}</b><small data-i18n>${esc(fStamp(r.news.at))}</small><span class="cl">${esc(full || (r.news.text || "").length <= 120 ? r.news.text || "" : r.news.text.slice(0, 120) + "…")}</span></span>${full ? `<button class="btn sm" data-act="seen" data-id="${r.id}"><i class="ti ti-check"></i><span>Mark as seen</span></button>` : ""}</div>` : "";
+  /* One card per client launch. The open "launch" and "client" requests of the same client (Slack + Forecast Sheet) show as ONE card.
+     The lead is the build card, then the request furthest along, then the one with a webinar date, then the newest. The others stay linked inside the lead. */
+  const GT = ["launch", "client"], ST_RANK = { tested: 3, doing: 2, info: 1, new: 0 };
+  const grpKey = r => r.status !== "done" && !r.merged_into && GT.includes(r.type) && r.client_id && r.client_id !== "all" ? r.client_id : "";
+  const groupOf = r => { const k = grpKey(r); if (!k) return [r]; return S.items.requests.filter(x => grpKey(x) === k).sort((a, b) => (b.type === "client") - (a.type === "client") || (ST_RANK[b.status] || 0) - (ST_RANK[a.status] || 0) || (!!b.event_date) - (!!a.event_date) || reqAt(b).localeCompare(reqAt(a))); };
+  const isLead = r => groupOf(r)[0].id === r.id;
+  const linked = r => groupOf(r).filter(x => x.id !== r.id);
+  const fromSlack = r => r.src === "slack" || (!!r.source_text && r.src !== "sheet") || (r.updates || []).some(u => !isSheetU(u));
+  /* Merge request o into request r: o's Slack text or sheet date becomes an update of r, its open steps and links move to r, and o closes. */
+  function mergeInto(r, o) {
+    const sh = o.src === "sheet", at = reqAt(o) || now();
+    const lead = { at, by: sh ? "Forecast Sheet" : o.requester || "Slack", text: sh ? (o.source_text || "Forecast Sheet · " + (o.title || "")) : o.source_text || o.title || "", url: sh ? sheetLink(o) || "" : o.slack_url || "" };
+    r.updates = [...(r.updates || []), ...(lead.text ? [lead] : []), ...(o.updates || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (o.sheet && !r.sheet) r.sheet = o.sheet;
+    /* The Forecast Sheet is the truth for the webinar date. A Slack card only gives its date when this card has none. */
+    if (o.event_date && (sh || !r.event_date) && (o.event_date !== r.event_date || (o.event_time || "") !== (r.event_time || ""))) {
+      const was = r.event_date ? r.event_date + (r.event_time ? " " + r.event_time : "") : "";
+      r.event_date = o.event_date; r.event_time = o.event_time || ""; r.event_tz = o.event_tz || r.event_tz;
+      log("changed the webinar date", r.id, r.client_id, was, r.event_date + (r.event_time ? " " + r.event_time : ""));
+    }
+    const has = new Set((r.checklist || []).map(x => x.label));
+    r.checklist = [...(r.checklist || []), ...(o.checklist || []).filter(x => !has.has(x.label))];
+    const urls = new Set((r.links || []).map(x => x.url));
+    r.links = [...(r.links || []), ...(o.links || []).filter(x => !urls.has(x.url))];
+    r.assignees = [...new Set([...asg(r), ...asg(o)])]; r.assignee = r.assignees[0] || "";
+    if (o.news && (!r.news || String(o.news.at) > String(r.news.at))) r.news = o.news;
+    if (at > reqAt(r)) r.requested_at = at;
+    save("requests", r); log('merged the card "' + (o.title || typeOf(o).label) + '" into this card', r.id, r.client_id);
+    o.merged_into = r.id; o.status = "done"; o.done_at = now(); delete o.news;
+    save("requests", o); log('was merged into the card "' + (r.title || typeOf(r).label) + '"', o.id, o.client_id);
+  }
+  /* Inside the card: the other requests of the same launch, with a button to merge each one. */
+  function linkedHTML(r) {
+    const l = linked(r); if (!l.length) return "";
+    return `<div class="sec lkd"><h3><i class="ti ti-stack-2"></i><span>Same launch</span><span class="pill" data-i18n>${l.length + 1}</span></h3>
+      <p class="note" style="margin:0 0 8px">These requests are for the same client and show as one card on the board. Merge them to keep one task.</p>
+      ${l.map(x => `<div class="lkr"><i class="ti ti-${x.src === "sheet" ? "table" : "brand-slack"}"></i><button class="lnk" data-act="open" data-id="${x.id}"><span class="cl">${esc(x.title || typeOf(x).label)}</span><small>${esc(x.src === "sheet" ? "Forecast Sheet" : x.requester || "Slack")}${reqAt(x) ? " · " + esc(fStamp(reqAt(x))) : ""}</small></button><button class="btn sm" data-act="merge" data-id="${r.id}" data-o="${x.id}" title="Move this request into the open card and close it"><i class="ti ti-arrow-merge"></i><span>Merge here</span></button></div>`).join("")}</div>`;
+  }
+  /* Short date for the small card: day and time in the webinar time zone. The other zones show on hover. */
+  function whenShort(r) {
+    const u = evUTC(r); if (u == null) return "";
+    const z = r.event_tz || "America/Chicago", c = get("clients", r.client_id), gz = c && c.ghl_tz;
+    const tip = r.event_time ? [MYLABEL + ": " + fDay(u, MYZ) + " · " + fTime(u, MYZ, BR), gz ? "GHL: " + fDay(u, gz) + " · " + fTime(u, gz) + " " + zAbbr(gz) : ""].filter(Boolean).join("\n") : "Time not set";
+    const d = new Date(u).toLocaleDateString("en-US", { timeZone: z, month: "short", day: "numeric" }), h = r.event_time ? fTime(u, z).replace(":00", "") + " " + zAbbr(z) : "";
+    return `<span class="ccw" title="${esc(fDay(u, z) + (r.event_time ? " · " + fTime(u, z) + " " + zAbbr(z) : "") + "\n" + tip)}"><i class="ti ti-broadcast"></i>${esc(d)}${h ? " · " + esc(h) : ""}</span>`;
+  }
+  /* The small card on the board: client, task, date and small icons. Everything else is inside the card (click to open). */
   function cardHTML(r, pos) {
-    const mv = movers(r);
-    const p = prog(r.checklist), t = typeOf(r), late = r.due_date && r.due_date < today() && r.status !== "done" && r.status !== "tested";
-    return `<div class="card st-${stateOf(r)[0]}" draggable="true" data-act="open" data-id="${r.id}">
-      ${stChip(r)}
-      <div style="display:flex;gap:8px;align-items:flex-start">${typeof pos === "number" && r.status !== "done" ? `<span class="rk" title="Priority ${pos + 1}">${pos + 1}</span>` : ""}<div style="flex:1;min-width:0"><div class="cl">${esc(clientName(r.client_id))}</div><div class="sub">${esc(r.title || t.label)}</div></div>${valBtn("requests", r.id)}<button class="chk${r.status === "done" ? " on" : ""}" data-act="quick" data-id="${r.id}" title="${r.status === "done" ? "Reopen" : "Mark as done"}" aria-label="Mark as done">${r.status === "done" ? '<i class="ti ti-check"></i>' : ""}</button></div>
-      ${newsHTML(r)}
-      ${whenHTML(r)}
-      ${srcBoxes(r)}
-      ${reqLine(r)}
-      ${r.type === "client" && r.status === "new" ? startBox(get("clients", r.client_id)) : ""}
-      ${p.n ? `<div class="bar"><b style="width:${p.pct}%"></b></div>` : ""}
-      <div class="meta"><span class="pill o"><i class="ti ${t.icon}"></i>${esc(t.label)}</span>${gzPill(get("clients", r.client_id))}
-      ${r.status === "info" && r.waiting_on ? `<span class="pill a">Waiting on ${esc(r.waiting_on)}</span>` : ""}
-      ${r.status === "tested" ? `<span class="pill g"><i class="ti ti-rocket"></i>Cleared to launch</span>` : ""}
-      ${r.type === "client" && r.status !== "done" ? missPill(get("clients", r.client_id)) : ""}
-      ${valPill(r)}
-      ${r.due_date ? `<span class="pill${late ? " r" : ""}">Due ${esc(fDue(r.due_date))}</span>` : ""}
-      ${p.n ? `<span>${p.d}/${p.n}</span>` : ""}
-      ${r.slack_url ? `<a class="pill" href="${esc(r.slack_url)}" target="_blank" rel="noopener" style="text-decoration:none" title="Open the message in Slack"><i class="ti ti-brand-slack"></i>Slack</a>` : r.src === "slack" ? `<i class="ti ti-brand-slack" title="From Slack"></i>` : ""}
-      <span style="margin-left:auto;display:inline-flex;gap:3px">${asg(r).map(n => `<span class="av" title="Assigned to ${esc(n)}">${esc(initials(n))}</span>`).join("")}</span></div>
-      ${mv.length ? `<div class="mv"><i class="ti ti-arrows-exchange"></i><span>Moved by</span>${mv.map(m => `<span class="av m" title="${esc(m.actor)} · ${esc(m.text.replace("set status to", "→"))} · ${esc(fStamp(m.at))}">${esc(initials(m.actor))}</span>`).join("")}<small>${esc(fStamp(mv[mv.length - 1].at))}</small></div>` : ""}</div>`;
+    const g = groupOf(r), p = prog(g.flatMap(x => x.checklist || [])), t = typeOf(r), late = r.due_date && r.due_date < today() && r.status !== "done" && r.status !== "tested";
+    const nw = g.find(x => x.news), st = nw && r.status !== "done" ? ["y", "New from Slack"] : stateOf(r), ev = g.find(x => evUTC(x) != null) || r;
+    const sl = g.some(fromSlack), sh = g.some(sheetOf);
+    return `<div class="card cc st-${st[0]}" draggable="true" data-act="open" data-id="${r.id}" title="${esc(st[1])}">
+      <div class="cch">${typeof pos === "number" && r.status !== "done" ? `<span class="rk" title="Priority ${pos + 1}">${pos + 1}</span>` : ""}<span class="cl">${esc(clientName(r.client_id))}</span>${nw ? `<i class="ti ti-bell-ringing nwb" title="${esc((nw.news.by || "Slack") + " · " + (nw.news.text || ""))}"></i>` : ""}<button class="chk${r.status === "done" ? " on" : ""}" data-act="quick" data-id="${r.id}" title="${r.status === "done" ? "Reopen" : g.length > 1 ? "Mark the " + g.length + " linked requests as done" : "Mark as done"}" aria-label="Mark as done">${r.status === "done" ? '<i class="ti ti-check"></i>' : ""}</button></div>
+      <div class="cct">${esc(r.title || t.label)}</div>
+      <div class="ccm"><i class="ti ${t.icon}" title="${esc(t.label)}"></i>${whenShort(ev)}${r.due_date ? `<span class="${late ? "late" : ""}" title="Due date">Due ${esc(fDue(r.due_date))}</span>` : ""}${p.n ? `<span title="Steps done">${p.d}/${p.n}</span>` : ""}
+        <span class="ccs">${g.length > 1 ? `<span class="lk" title="${esc(g.length + " requests for this launch in one card:\n" + g.map(x => "· " + (x.title || typeOf(x).label) + (x.src === "sheet" ? " (sheet)" : " (Slack)")).join("\n"))}"><i class="ti ti-stack-2"></i>${g.length}</span>` : ""}${sl ? `<i class="ti ti-brand-slack" title="Has Slack requests"></i>` : ""}${sh ? `<i class="ti ti-table sh" title="Date from the Forecast Sheet"></i>` : ""}${asg(r).map(n => `<span class="av" title="Assigned to ${esc(n)}">${esc(initials(n))}</span>`).join("")}</span></div></div>`;
+  }
+
+  /* Client filter: one chip per client with open requests. The choice is kept in this browser. */
+  function clientBar(base) {
+    const open = base.filter(r => r.status !== "done" && r.client_id && r.client_id !== "all"), m = new Map();
+    open.forEach(r => { const o = m.get(r.client_id) || { n: 0, news: false }; o.n++; if (groupOf(r).some(x => x.news)) o.news = true; m.set(r.client_id, o); });
+    if (S.filter && !m.has(S.filter)) m.set(S.filter, { n: 0, news: false });
+    const l = [...m].map(([id, o]) => ({ id, ...o, name: clientName(id) })).sort((a, b) => a.name.localeCompare(b.name));
+    return `<div class="cbar" role="toolbar" aria-label="Filter by client"><button class="cchip${S.filter ? "" : " on"}" data-act="cfilter" data-id=""><span>All clients</span><b data-i18n>${open.length}</b></button>${l.map(c => `<button class="cchip${S.filter === c.id ? " on" : ""}" data-act="cfilter" data-id="${c.id}" title="Show only ${esc(c.name)}">${c.news ? `<i class="nd" title="New from Slack"></i>` : ""}<span class="cl">${esc(c.name)}</span><b data-i18n>${c.n}</b></button>`).join("")}</div>`;
   }
 
   /* ---------- views ---------- */
   function vBoard() {
-    const rs = S.items.requests.filter(r => (!S.filter || r.client_id === S.filter) && (!S.who || asg(r).includes(S.who) || !asg(r).length));
+    if (S.filter && !get("clients", S.filter)) S.filter = "";
+    /* Merged cards never show. Linked requests of one launch show as one card (the lead). */
+    const base = S.items.requests.filter(r => !r.merged_into && isLead(r) && (!S.who || asg(r).includes(S.who) || !asg(r).length));
+    const rs = base.filter(r => !S.filter || r.client_id === S.filter);
     const team = [...new Set(S.members.filter(m => m.team === "clicklab").map(m => m.name))];
-    const cut = Date.now() - 7 * 864e5;
     return `<div class="top"><h1>Requests</h1>
       <select class="sel" style="width:150px" data-ui="who">${opt("", "Everyone", S.who || "")}${team.map(n => opt(n, n, S.who)).join("")}</select>
-      <select class="sel" style="width:220px" data-ui="filter">${opt("", "All clients", S.filter)}${clientOpts(S.filter)}</select>
       <button class="btn" data-act="colm" title="Add, rename or remove board columns and set the owner of each one"><i class="ti ti-layout-columns"></i><span>Columns</span></button>
       <button class="btn pri" data-act="new"><i class="ti ti-plus"></i>Add request</button></div>
+      ${clientBar(base)}
       ${missBanner()}
       <div class="board" style="grid-template-columns:repeat(${6 + cols().length},minmax(215px,1fr))">${[{ id: "new", sub: "client", label: "New clients", color: "#FF6D29", empty: "No new client to build" }, { id: "new", sub: "update", label: "Updates", color: "#8AB8FF", empty: "No new update" }, ...STATUS.slice(1, 3), ...cols().map(c => ({ id: "col:" + c.id, label: c.label, color: c.color || "#C9A8FF", owner: c.owner, custom: true })), ...STATUS.slice(3)].map(s => {
         let l = rs.filter(r => inCol(r, s.id, s.sub));
         const allDone = s.id === "done" ? l.length : 0;
         if (s.id === "done" && !S.doneAll) l = l.filter(r => !r.done_at || ymdIn(+new Date(r.done_at), MYZ) >= weekStart());
         l.sort(s.id === "done" ? (a, b) => (b.done_at || "").localeCompare(a.done_at || "") : byRank);
+        if (s.id === "done" && !S.doneAll) l = l.slice(0, 6); /* the 6 latest; the button opens the rest */
         return `<div class="col" data-drop="${s.id}" data-sub="${s.sub || ""}"><div class="colh"><span class="dot" style="background:${esc(s.color)}"></span>${s.custom ? `<span class="cl">${esc(s.label)}</span>` : s.label}${s.owner ? `<span class="av colo" title="Owner: ${esc(s.owner)}">${esc(initials(s.owner))}</span>` : ""}<span class="q">${l.length}</span></div>${s.custom ? `<div class="colow">${s.owner ? `<i class="ti ti-user-check"></i><span>Owner</span> <b class="cl">${esc(s.owner)}</b>` : `<i class="ti ti-user-off"></i><span>No owner</span>`}</div>` : ""}
-        ${s.id === "done" ? `<div class="colow"><i class="ti ti-calendar-week"></i><span>${S.doneAll ? "All done tasks" : "Done this week"}</span></div>` : ""}${l.map(cardHTML).join("") || `<div class="empty">${s.empty || (s.id === "done" ? "Nothing done this week yet" : "Drag a card here")}</div>`}${s.id === "done" && (S.doneAll || allDone > l.length) ? `<button class="btn sm doneall" data-act="doneall"><i class="ti ti-${S.doneAll ? "calendar-week" : "archive"}"></i><span>${S.doneAll ? "Show this week only" : "See all done tasks"}</span>${S.doneAll ? "" : `<b data-i18n>${allDone}</b>`}</button>` : ""}</div>`;
+        ${s.id === "done" ? `<div class="colow"><i class="ti ti-calendar-week"></i><span>${S.doneAll ? "All done tasks" : "Latest done this week"}</span></div>` : ""}${l.map(cardHTML).join("") || `<div class="empty">${s.empty || (s.id === "done" ? "Nothing done this week yet" : "Drag a card here")}</div>`}${s.id === "done" && (S.doneAll || allDone > l.length) ? `<button class="btn sm doneall" data-act="doneall"><i class="ti ti-${S.doneAll ? "calendar-week" : "archive"}"></i><span>${S.doneAll ? "Show this week only" : "See all done tasks"}</span>${S.doneAll ? "" : `<b data-i18n>${allDone}</b>`}</button>` : ""}</div>`;
       }).join("")}</div>`;
   }
   function vClients() {
@@ -696,31 +729,31 @@
       <div id="pbar"></div>
       <input class="bare ttl" value="${esc(r.title || "")}" placeholder="Short title" data-f="title" ${A}>
       <div class="steps">${STATUS.map(s => `<button class="step${r.status === s.id ? " on" : ""}" data-act="status" data-id="${r.id}" data-s="${s.id}">${s.label}</button>`).join("")}</div>
-      <div style="margin-top:10px">${stChip(r)}</div>
       ${newsHTML(r, true)}
       ${r.status === "tested" ? `<div class="note" style="color:var(--verde)"><i class="ti ti-rocket"></i> Pages and automations are updated and tested. Ads can launch.</div>` : ""}
-      <div class="sec fg">
-        <div><span class="lab" style="display:flex;align-items:center;gap:8px">Client ${gzPill(get("clients", r.client_id))}${get("clients", r.client_id) && get("clients", r.client_id).ghl ? `<a href="${esc(get("clients", r.client_id).ghl)}" target="_blank" rel="noopener" style="margin-left:auto;letter-spacing:0;text-transform:none" data-i18n><i class="ti ti-external-link"></i> GHL</a>` : ""}</span><select class="sel" data-f="client_id" ${A}>${opt("", "No client", r.client_id)}${clientOpts(r.client_id, true)}</select></div>
+      <div class="sec panel cinfo"><h3><i class="ti ti-user"></i>Client and webinar${sheetOf(r) ? `<span style="margin-left:auto;letter-spacing:0;text-transform:none">${sheetBtn(r)}</span>` : ""}</h3>
+        <div class="fg1"><div><span class="lab" style="display:flex;align-items:center;gap:8px">Client ${gzPill(get("clients", r.client_id))}${get("clients", r.client_id) && get("clients", r.client_id).ghl ? `<a href="${esc(get("clients", r.client_id).ghl)}" target="_blank" rel="noopener" style="margin-left:auto;letter-spacing:0;text-transform:none" data-i18n><i class="ti ti-external-link"></i> GHL</a>` : ""}</span><select class="sel" data-f="client_id" ${A}>${opt("", "No client", r.client_id)}${clientOpts(r.client_id, true)}</select></div></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.2fr;gap:8px">
+          <input type="date" class="inp" value="${esc(r.event_date || "")}" data-f="event_date" ${A}><input type="time" class="inp" value="${esc(r.event_time || "")}" data-f="event_time" ${A}>
+          <select class="sel" data-f="event_tz" ${A}>${zoneOpts(r.event_tz || "America/Chicago")}</select></div>
+        <div id="tzbox">${tzHTML(r)}</div></div>
+      ${r.type === "client" && r.status === "new" ? startBox(get("clients", r.client_id)) : ""}
+      ${linkedHTML(r)}
+      ${r.source_text && r.src !== "sheet" ? `<div class="srch sl"><i class="ti ti-brand-slack"></i><span>Requests from Slack</span></div><div class="sec cm" style="border-color:rgba(255,109,41,.35)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--laranja);font-size:16px"></i><b>${esc(r.requester || "Slack")}</b>${esc(fStamp(r.created_at || reqAt(r)))}${r.slack_url ? `<a href="${esc(r.slack_url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(r.source_text)}</div>` : ""}
+      ${(r.updates || []).filter(u => !isSheetU(u)).map(u => `<div class="sec cm" style="border-color:rgba(255,200,97,.4)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--ambar);font-size:16px"></i><b>${esc(u.by || "Slack")}</b>${esc(fStamp(u.at))}<span class="pill a" style="margin-left:8px">Added in Slack</span>${u.url ? `<a href="${esc(u.url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(u.text || "")}</div>`).join("")}
+      ${sheetOf(r) ? `<div class="srch sh"><i class="ti ti-table"></i><span>Date updates from the Forecast Sheet</span>${sheetBtn(r)}</div><div class="sec cm shl">${[...(r.src === "sheet" && r.source_text ? [{ at: r.created_at, text: r.source_text }] : []), ...sheetUs(r)].map(u => `<div class="shr"><small>${u.at ? esc(fStamp(u.at)) : ""}</small><span>${esc(sheetText(u.text))}</span></div>`).join("") || `<div class="shr"><span>The webinar date on this card matches the sheet.</span></div>`}</div>` : ""}
+      <div class="folds">
+      ${fold("det", "ti-adjustments", "Details", `<span class="pill">${esc(asg(r).join(", ") || "Nobody assigned")}</span>`, () => `<div class="fg">
         <div><span class="lab">Type</span><select class="sel" data-f="type" ${A}>${TYPES.map(t => opt(t.id, t.label, r.type)).join("")}</select></div>
         <div><span class="lab">Assigned to</span><div style="display:flex;gap:6px;flex-wrap:wrap">${[...new Set([...S.members.filter(m => m.team === "clicklab").map(m => m.name), ...asg(r)])].map(n => `<button class="step${asg(r).includes(n) ? " on" : ""}" data-act="asg" data-id="${r.id}" data-n="${esc(n)}"><span class="av" style="width:18px;height:18px;font-size:9px">${esc(initials(n))}</span><span data-i18n>${esc(n)}</span></button>`).join("")}</div></div>
         <div><span class="lab">Due date</span><input type="date" class="inp" value="${esc(r.due_date || "")}" data-f="due_date" ${A}></div>
         <div><span class="lab">Requested by</span><select class="sel" data-f="requester" ${A}>${memberOpts(r.requester)}</select></div>
         <div><span class="lab">Waiting on</span><select class="sel" data-f="waiting_on" ${A}>${memberOpts(r.waiting_on, "Nobody")}</select></div>
-        ${cols().length ? `<div><span class="lab">Column</span><select class="sel" data-colsel="${r.id}">${opt("", "By status", (colOf(r) || {}).id || "")}${cols().map(c => opt(c.id, c.label + (c.owner ? " · " + c.owner : ""), (colOf(r) || {}).id || "")).join("")}</select></div>` : ""}
-      </div>
-      <div class="sec panel"><h3><i class="ti ti-broadcast"></i>Webinar date and time${sheetOf(r) ? `<span style="margin-left:auto;letter-spacing:0;text-transform:none">${sheetBtn(r)}</span>` : ""}</h3>
-        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.2fr;gap:8px">
-          <input type="date" class="inp" value="${esc(r.event_date || "")}" data-f="event_date" ${A}><input type="time" class="inp" value="${esc(r.event_time || "")}" data-f="event_time" ${A}>
-          <select class="sel" data-f="event_tz" ${A}>${zoneOpts(r.event_tz || "America/Chicago")}</select></div>
-        <div id="tzbox">${tzHTML(r)}</div></div>
-      ${r.source_text && r.src !== "sheet" ? `<div class="srch sl"><i class="ti ti-brand-slack"></i><span>Requests from Slack</span></div><div class="sec cm" style="border-color:rgba(255,109,41,.35)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--laranja);font-size:16px"></i><b>${esc(r.requester || "Slack")}</b>${esc(fStamp(r.created_at || reqAt(r)))}${r.slack_url ? `<a href="${esc(r.slack_url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(r.source_text)}</div>` : ""}
-      ${(r.updates || []).filter(u => !isSheetU(u)).map(u => `<div class="sec cm" style="border-color:rgba(255,200,97,.4)"><div class="h"><i class="ti ti-brand-slack" style="color:var(--ambar);font-size:16px"></i><b>${esc(u.by || "Slack")}</b>${esc(fStamp(u.at))}<span class="pill a" style="margin-left:8px">Added in Slack</span>${u.url ? `<a href="${esc(u.url)}" target="_blank" rel="noopener" style="margin-left:auto">Open in Slack</a>` : ""}</div>${mentions(u.text || "")}</div>`).join("")}
-      ${sheetOf(r) ? `<div class="srch sh"><i class="ti ti-table"></i><span>Date updates from the Forecast Sheet</span>${sheetBtn(r)}</div><div class="sec cm shl">${[...(r.src === "sheet" && r.source_text ? [{ at: r.created_at, text: r.source_text }] : []), ...sheetUs(r)].map(u => `<div class="shr"><small>${u.at ? esc(fStamp(u.at)) : ""}</small><span>${esc(sheetText(u.text))}</span></div>`).join("") || `<div class="shr"><span>The webinar date on this card matches the sheet.</span></div>`}</div>` : ""}
-      <div class="folds">
+        ${cols().length ? `<div><span class="lab">Column</span><select class="sel" data-colsel="${r.id}">${opt("", "By status", (colOf(r) || {}).id || "")}${cols().map(c => opt(c.id, c.label + (c.owner ? " · " + c.owner : ""), (colOf(r) || {}).id || "")).join("")}</select></div>` : ""}</div>`)}
+      ${fold("chk", "ti-checklist", "Checklist", `<span class="pill" data-i18n>${prog(r.checklist).d} / ${prog(r.checklist).n}</span>`, () => listHTML("requests", r.id, "checklist", "Add a step"))}
       ${fold("val", "ti-shield-check", "Validation", r.validation ? valPill(r) : `<span class="pill">Not run yet</span>`, () => r.validation ? valBody(r) : `<div class="note" style="margin:0">Click Validate at the top of this request.</div>`)}
       ${(c => c && (r.type === "client" || missing(c).length) ? fold("pin", missing(c).length ? "ti-alert-triangle" : "ti-circle-check", "Needed from Pineda to launch", `<span class="pill ${missing(c).length ? "r" : "g"}" data-i18n>${(c.requirements || []).length - missing(c).length} / ${(c.requirements || []).length}</span>`, () => pinedaBox(c)) : "")(get("clients", r.client_id))}
       ${fold("notes", "ti-note", "Notes", r.details ? `<span class="pill o"><i class="ti ti-point-filled"></i></span>` : "", () => `<textarea class="txt" data-f="details" ${A} placeholder="Notes for the team. What is missing, what was decided.">${esc(r.details || "")}</textarea>`)}
-      ${fold("chk", "ti-checklist", "Checklist", `<span class="pill" data-i18n>${prog(r.checklist).d} / ${prog(r.checklist).n}</span>`, () => listHTML("requests", r.id, "checklist", "Add a step"))}
       ${fold("links", "ti-link", "Links", `<span class="pill" data-i18n>${(r.links || []).length}</span>`, () => linksHTML("requests", r.id))}
       ${fold("com", "ti-message", "Comments", `<span class="pill${cm.length ? " o" : ""}" data-i18n>${cm.length}</span>`, () => `
         ${cm.map(c => `<div class="cm"><div class="h"><span class="av">${esc(initials(c.author))}</span><b>${esc(c.author)}</b>${esc(fStamp(c.at))}</div>${mentions(c.body)}</div>`).join("")}
@@ -956,7 +989,9 @@
       render();
       toast(data.verdict === "approved" ? "Validation: approved" + (data.warns ? " · " + data.warns + " warning(s)" : "") : "Validation: not approved · " + data.fails + " issue(s)" + (data.moved ? ". Moved back to In progress." : ""));
     },
-    quick(d) { const r = get("requests", d.id); setStatus(r, r.status === "done" ? "doing" : "done"); render(); },
+    quick(d) { const r = get("requests", d.id); if (r.status === "done") setStatus(r, "doing"); else groupOf(r).forEach(x => setStatus(x, "done")); render(); },
+    cfilter(d) { S.filter = d.id || ""; try { localStorage.setItem("voxdesk-filter", S.filter); } catch (e) {} renderMain(); },
+    merge(d) { const r = get("requests", d.id), o = get("requests", d.o); if (!r || !o || r.id === o.id) return; mergeInto(r, o); render(); toast("Merged into this card"); },
     lidel(d) { const o = get(d.k, d.id), it = o[d.fld].find(x => x.id === d.it); o[d.fld] = o[d.fld].filter(x => x.id !== d.it); save(d.k, o); if (it) log('removed "' + it.label + '"', d.k === "requests" ? o.id : null, d.k === "requests" ? o.client_id : o.id, it.label + (it.url ? "\n" + it.url : ""), ""); render(); },
     liadd(d) {
       const inp = $(`[data-add="${d.k}|${d.id}|${d.fld}"]`), v = inp.value.trim(); if (!v) return inp.focus();
@@ -1109,6 +1144,7 @@
     const c = e.target.closest && e.target.closest("[data-drop]"); if (!c || !drag) return;
     e.preventDefault(); const r = get("requests", drag), st = c.dataset.drop, sub = c.dataset.sub;
     if (r) {
+      const mates = linked(r);
       const sameCol = inCol(r, st, sub), oldPos = sameCol ? S.items.requests.filter(x => inCol(x, st, sub)).sort(byRank).findIndex(x => x.id === r.id) + 1 : 0;
       if (st.slice(0, 4) === "col:") setCol(r, st.slice(4));
       else {
@@ -1116,6 +1152,7 @@
         if (sub && (sub === "client") !== (r.type === "client")) { const was = typeOf(r).label; r.type = sub === "client" ? "client" : "update"; save("requests", r); log("edited the type", r.id, r.client_id, was, typeOf(r).label); }
         setStatus(r, st);
       }
+      mates.forEach(x => { if (st.slice(0, 4) === "col:") setCol(x, st.slice(4)); else { if (x.col) setCol(x, ""); setStatus(x, st); } });
       if (st !== "done") {
         const ids = S.items.requests.filter(x => inCol(x, st, sub) && x.id !== r.id).sort(byRank).map(x => x.id);
         let i = dropRef ? ids.indexOf(dropRef.id) : -1; i = i < 0 ? ids.length : i + (dropRef.before ? 0 : 1);

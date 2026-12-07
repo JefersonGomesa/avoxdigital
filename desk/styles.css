@@ -512,3 +512,40 @@ a.btn{text-decoration:none;color:var(--branco)}
 .doneall{width:100%;justify-content:center;margin-top:10px}
 .doneall b{margin-left:6px;color:var(--brasa)}
 .ev.ad{background:rgba(138,184,255,.16);color:var(--azul);border-color:rgba(138,184,255,.4)}
+
+/* ---------- compact board (Dec 2026): small card, client chips, linked requests ---------- */
+.card.cc{padding:9px 10px 8px;margin-bottom:7px;border-radius:12px}
+.cch{display:flex;align-items:center;gap:7px;min-width:0}
+.cch .cl{flex:1;min-width:0;font-size:13.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cch .rk{min-width:18px;height:18px;font-size:10.5px;border-radius:6px}
+.cch .chk{width:19px;height:19px;border-radius:6px}
+.cch .nwb{color:var(--ambar);font-size:15px;flex:none}
+.cct{color:var(--cinza);font-size:12.5px;line-height:1.35;margin:3px 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.ccm{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px;gap:8px;font-size:11.5px;color:var(--cinza);min-width:0}
+.ccm>i{font-size:14px;color:var(--laranja);flex:none}
+.ccm .late{color:var(--vermelho)}
+.ccw{display:inline-flex;align-items:center;gap:4px;color:var(--branco);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ccw i{font-size:13px;color:var(--laranja)}
+.ccs{margin-left:auto;display:inline-flex;align-items:center;gap:5px;flex:none}
+.ccs>i{font-size:14px}.ccs .sh{color:var(--planilha)}
+.ccs .av{width:18px;height:18px;font-size:8.5px}
+.ccs .lk{display:inline-flex;align-items:center;gap:2px;padding:1px 6px;border-radius:999px;background:rgba(138,184,255,.14);color:var(--azul);font-size:11px;font-weight:600}
+.ccs .lk i{font-size:12px}
+.card.cc.st-y{border-color:var(--borda);border-left-color:var(--ambar);background:rgba(255,255,255,.055)}
+.card.cc.st-y:hover{border-color:rgba(255,109,41,.6);border-left-color:var(--ambar)}
+.cbar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:6px;scrollbar-width:thin}
+.cchip{flex:none;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid var(--borda);background:var(--vidro);color:var(--cinza);font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.cchip:hover{border-color:rgba(255,109,41,.6);color:var(--branco)}
+.cchip b{font-size:11px;font-weight:600;color:var(--branco);background:rgba(255,255,255,.08);border-radius:999px;padding:1px 7px}
+.cchip.on{background:rgba(255,109,41,.16);border-color:var(--laranja);color:var(--branco)}
+.cchip.on b{background:var(--laranja);color:var(--grafite)}
+.cchip .nd{width:7px;height:7px;border-radius:50%;background:var(--ambar)}
+.cinfo .fg1{margin-bottom:10px}
+.lkd h3{margin:0 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--azul);font-weight:500;display:flex;align-items:center;gap:8px}
+.lkr{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.07)}
+.lkr>i{font-size:16px;color:var(--cinza);flex:none}
+.lkr .lnk{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;display:flex;flex-direction:column}
+.lkr .lnk .cl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.lkr .lnk small{color:var(--cinza);font-size:11px}
+.lkr .lnk:hover .cl{color:var(--laranja)}
+.fold .fg{margin-top:4px}

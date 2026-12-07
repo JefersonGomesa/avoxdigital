@@ -1,6 +1,8 @@
 /* Vox Desk — interface language. Translates platform labels only. Never translates what people typed. */
 (function () {
   const PT = {
+    "Latest done this week": "Últimas concluídas nesta semana", "Client and webinar": "Cliente e webinar", "Same launch": "Mesmo lançamento", "Merge here": "Juntar aqui", "Merged into this card": "Juntado neste card", "Nobody assigned": "Ninguém atribuído",
+    "These requests are for the same client and show as one card on the board. Merge them to keep one task.": "Estes pedidos são do mesmo cliente e aparecem como 1 card no quadro. Junte-os para ficar com 1 tarefa.",
     "Columns": "Colunas", "Board columns": "Colunas do quadro", "Add column": "Adicionar coluna", "New column": "Coluna nova", "Column name": "Nome da coluna", "No owner": "Sem dono", "Owner": "Dono", "No extra column yet": "Nenhuma coluna extra ainda", "Column": "Coluna", "By status": "Pelo status", "Enter the column name.": "Escreva o nome da coluna.",
     "Add your own columns to the Requests board. Each column can have an owner. A card that enters the column is assigned to the owner.": "Adicione colunas suas ao quadro de Pedidos. Cada coluna pode ter um dono. O cartão que entra na coluna fica com o dono como responsável.",
     "GHL time zone": "Fuso do GHL", "GHL time zone not set": "Fuso do GHL não definido", "In GHL": "No GHL", "Not set": "Não definido",
