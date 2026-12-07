@@ -1277,6 +1277,37 @@
   setInterval(() => { if (S.me && S.view === "integ" && isAI() && IX.loaded && !document.hidden) ixLoad(true); }, 30000);
   window.addEventListener("focus", () => { if (S.me && S.view === "integ" && isAI() && IX.loaded) ixLoad(true); });
 
+  const ixKit = tok => `Endereço: POST ${IX_URL}
+Cabeçalhos: Authorization: Bearer ${tok} · Content-Type: application/json
+
+1. A cada 1 minuto, pergunte se há pedido:
+{ "action": "next" }
+Sem pedido, a resposta é { "job": null }.
+Com pedido, a resposta traz "job" (id, title, step, brief) e "ficha" (name, info, pages).
+
+2. Quando o HTML estiver pronto, entregue:
+{ "action": "deliver", "id": "<job.id>", "note": "o que foi feito",
+  "files": [ { "path": "optin/bloco1.html", "content": "<section>…</section>" } ] }
+
+3. Se não conseguir fazer o pedido:
+{ "action": "fail", "id": "<job.id>", "error": "motivo" }
+
+Outras ações: { "action": "hello" } diz que o Max está online. { "action": "get", "id": "<job.id>" } lê um pedido de novo.
+
+Regras: de 1 a 30 arquivos por entrega, até 2 MB no total. Caminho só com letras, números, - _ . e /. Um pedido pego e não entregue em 30 minutos volta para a fila.`;
+  const ixMsg = tok => `Max, este é o seu acesso ao Vox Desk. A partir de agora, você recebe os pedidos de HTML pela fila do Desk.
+
+Configure isto na sua máquina:
+1. Guarde o token abaixo numa variável de ambiente chamada DESK_MAX_TOKEN. Não coloque o token em arquivo público, em repositório, em print ou em log.
+2. Crie uma rotina que roda a cada 1 minuto, mesmo sem conversa aberta (por exemplo: launchd, cron ou tarefa agendada). A rotina chama a ação "next".
+3. Quando "next" trouxer um pedido, faça o HTML com o que está em "job.brief" e em "ficha". Depois chame "deliver" com os arquivos.
+4. Se não conseguir fazer um pedido, chame "fail" com o motivo.
+5. Agora, chame a ação "hello" 1 vez para testar. A resposta certa começa com { "ok": true.
+6. Responda aqui o que você configurou e o resultado do "hello".
+
+Token: ${tok}
+
+${ixKit("$DESK_MAX_TOKEN")}`;
   function vInteg() {
     if (!isAI()) return vBoard();
     if (!IX.loaded) { setTimeout(ixLoad, 0); return `<div class="top"><h1>Integrações</h1></div><div class="empty">Carregando…</div>`; }
@@ -1285,10 +1316,15 @@
     const inp = (id, k, lab, v, ph) => `<label class="w"><span class="lab">${lab}</span><input class="inp" data-ixc="${id}" data-k="${k}" value="${esc(v || "")}" placeholder="${esc(ph || "")}" autocomplete="off" spellcheck="false"></label>`;
     const stp = (st, ok) => `<span class="pill ${st === "ok" ? "g" : st === "error" ? "r" : st === "waiting" ? "a" : ""}">${esc(ok)}</span>`;
     const pend = IX.jobs.filter(j => j.status === "pending").length, taken = IX.jobs.filter(j => j.status === "taken").length;
-    const tokBox = IX.token ? `<div class="panel ixtok"><h3><i class="ti ti-alert-triangle"></i><span>Copie agora: este ${IX.token.name === "max_token" ? "token do Max" : "segredo do webhook"} não aparece de novo</span></h3>
+    const tokBox = !IX.token ? "" : IX.token.name === "max_token" ? `<div class="panel ixtok"><h3><i class="ti ti-alert-triangle"></i><span>Copie agora: esta mensagem tem o token do Max e não aparece de novo</span></h3>
+      <ol class="ixsteps"><li>Clique em "Copiar mensagem para o Max".</li><li>Abra a conversa com o Max. Cole a mensagem e envie.</li><li>Clique em "Já enviei ao Max". Depois, espere o cartão do Max mostrar "Online" (até 2 minutos).</li></ol>
+      <pre class="ixpre" id="ixmsgv" style="max-height:260px;overflow:auto">${esc(ixMsg(IX.token.token))}</pre>
+      <div class="ixa"><button class="btn pri" data-act="ixcopy" data-t="ixmsgv"><i class="ti ti-copy"></i><span>Copiar mensagem para o Max</span></button><button class="btn sm ghost" data-act="ixcopy" data-t="ixtokv"><i class="ti ti-key"></i><span>Copiar só o token</span></button><code id="ixtokv" hidden>${esc(IX.token.token)}</code><button class="btn sm" data-act="ixtokok" style="margin-left:auto"><i class="ti ti-check"></i><span>Já enviei ao Max</span></button></div>
+      <div class="note">O Desk guarda só uma impressão do token. Ninguém consegue ler o token de novo, nem o Desk. Se a mensagem se perder, gere um token novo.</div></div>`
+      : `<div class="panel ixtok"><h3><i class="ti ti-alert-triangle"></i><span>Copie agora: este segredo do webhook não aparece de novo</span></h3>
       <div class="ixcode"><code id="ixtokv">${esc(IX.token.token)}</code><button class="btn sm pri" data-act="ixcopy" data-t="ixtokv"><i class="ti ti-copy"></i><span>Copiar</span></button></div>
-      <div class="note">${IX.token.name === "max_token" ? "Mande este token para quem cuida da máquina do Max. Ele coloca o token na configuração do Max. O Desk guarda só uma impressão do token: ninguém consegue ler o token de novo, nem o Desk." : "Coloque este segredo no webhook do Max. O Desk envia o segredo no cabeçalho Authorization: Bearer."}</div>
-      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sm" data-act="ixtokok"><i class="ti ti-check"></i><span>Já copiei</span></button></div></div>` : "";
+      <div class="note">Coloque este segredo no webhook do Max. O Desk envia o segredo no cabeçalho Authorization: Bearer.</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn sm" data-act="ixtokok"><i class="ti ti-check"></i><span>Já copiei</span></button></div></div>`;
 
     const cMax = `<div class="panel ixc"><h3><i class="ti ti-robot"></i><span>Max · ClickLab AI</span>${stp(mx[2] === "ok" ? "ok" : mx[2] === "down" ? "error" : mx[2] === "wait" ? "waiting" : "off", mx[0])}</h3>
       <div class="ixl"><span>Último contato</span><b>${esc(ixAgo((I.max || {}).last_seen))}</b></div>
@@ -1331,33 +1367,32 @@
       <label class="w"><span class="lab">Briefing para o Max</span><textarea class="txt" id="ixjb" rows="5" placeholder="Copy, cores, fonte, blocos, referências e o nome de cada arquivo (ex.: optin/bloco1.html)"></textarea></label>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm ghost" data-act="ixadd">Cancelar</button><button class="btn sm pri" data-act="ixjobnew"><i class="ti ti-send"></i>Pôr na fila</button></div></div>` : "";
 
-    const kit = `Endereço: POST ${IX_URL}
-Cabeçalhos: Authorization: Bearer <token do Max> · Content-Type: application/json
+    const kit = ixKit("<token do Max>");
 
-1. A cada 1 minuto, pergunte se há pedido:
-{ "action": "next" }
-Sem pedido, a resposta é { "job": null }.
-Com pedido, a resposta traz "job" (id, title, step, brief) e "ficha" (name, info, pages).
-
-2. Quando o HTML estiver pronto, entregue:
-{ "action": "deliver", "id": "<job.id>", "note": "o que foi feito",
-  "files": [ { "path": "optin/bloco1.html", "content": "<section>…</section>" } ] }
-
-3. Se não conseguir fazer o pedido:
-{ "action": "fail", "id": "<job.id>", "error": "motivo" }
-
-Outras ações: { "action": "hello" } diz que o Max está online. { "action": "get", "id": "<job.id>" } lê um pedido de novo.
-
-Regras: de 1 a 30 arquivos por entrega, até 2 MB no total. Caminho só com letras, números, - _ . e /. Um pedido pego e não entregue em 30 minutos volta para a fila.`;
-
+    const ck = [!!sec.max_token, mx[2] === "ok", !!G.repo, gh.status === "ok"], nck = ck.filter(Boolean).length;
+    const gOpen = IX.guide == null ? nck < 4 : IX.guide;
+    const li = (ok, html) => `<li class="${ok ? "ok" : ""}"><i class="ti ti-${ok ? "circle-check-filled" : "circle"}"></i><div>${html}</div></li>`;
+    const guide = `<div class="panel ixg"><h3 data-act="ixguide" style="cursor:pointer"><i class="ti ti-list-check"></i><span>Passo a passo para ligar o Max e o GitHub</span><span class="pill ${nck === 4 ? "g" : "a"}">${nck} de 4 conferidos</span><i class="ti ti-chevron-${gOpen ? "up" : "down"}" style="margin-left:auto"></i></h3>${gOpen ? `
+      <div class="ixgp"><div><h4>Parte 1 · Ligar o Max <small>cerca de 5 minutos</small></h4><ol>
+        ${li(ck[0], `No cartão <b>Max · ClickLab AI</b>, clique em <b>Gerar token do Max</b>.`)}
+        ${li(ck[0], `Uma caixa amarela aparece no topo desta página. Clique em <b>Copiar mensagem para o Max</b>. A mensagem já tem o token e as instruções.<span class="ixw"><b>CUIDADO:</b> a mensagem aparece só 1 vez. Se você fechar a caixa antes de copiar, gere um token novo.</span>`)}
+        ${li(ck[1], `Abra a conversa com o Max. Cole a mensagem e envie. O Max configura sozinho a consulta da fila a cada 1 minuto e responde com o resultado do teste.`)}
+        ${li(ck[1], `Espere até 2 minutos. O cartão do Max muda para <b>Online</b>. Esta lista marca o passo sozinha.<span class="ixw">Se o cartão não mudar em 5 minutos, peça ao Max o erro da ação "hello" e mande o erro ao Jefferson.</span>`)}
+      </ol></div><div><h4>Parte 2 · Ligar o GitHub <small>cerca de 5 minutos</small></h4><ol start="5">
+        ${li(ck[2], `No cartão <b>GitHub</b>, escreva o repositório das páginas no formato <b>dono/nome</b> (exemplo: clicklab/paginas). Escreva a branch (normalmente <b>main</b>) e a pasta base (exemplo: <b>clientes</b>). O Desk salva quando você sai do campo.`)}
+        ${li(ck[3], `Crie o token no GitHub:<ol type="a"><li>Abra <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>.</li><li>Em <b>Token name</b>, escreva <b>Vox Desk</b>. Em <b>Expiration</b>, escolha 1 ano.</li><li>Em <b>Resource owner</b>, escolha a conta dona do repositório.</li><li>Em <b>Repository access</b>, escolha <b>Only select repositories</b> e selecione o repositório.</li><li>Em <b>Permissions</b> → <b>Repository permissions</b> → <b>Contents</b>, escolha <b>Read and write</b>.</li><li>Clique em <b>Generate token</b>. Copie o token. Ele começa com <b>github_pat_</b>.</li></ol><span class="ixw">Se o repositório for de uma organização, um dono da organização precisa aprovar o token.</span>`)}
+        ${li(ck[3], `Cole o token no campo do cartão GitHub e clique em <b>Salvar</b>. O Desk testa sozinho. O cartão muda para <b>Conectado</b>.`)}
+        ${li(nck === 4, `Avise o Jefferson. O Claude põe um pedido de teste na fila do Max e confere a entrega.`)}
+      </ol></div></div>
+      <div class="note"><b>ATENÇÃO:</b> não mande os tokens por Slack, WhatsApp ou e-mail. O token do Max vai só na conversa com o Max. O token do GitHub vai só no campo do cartão GitHub.</div>` : ""}</div>`;
     const logs = IX.log.map(x => { const d = x.detail || {}; return `<div class="hist"><time>${esc(fStamp(x.at))}</time><span><b>${x.source === "max" ? "Max" : esc(d.by || "Desk")}</b> ${esc((IX_EV[x.event] || x.event).replace(/^O Max /, x.source === "max" ? "" : "O Max "))}${d.title ? ` "${esc(d.title)}"` : ""}${d.message ? ` · ${esc(d.message)}` : ""}${d.error ? ` · ${esc(d.error)}` : ""}${d.last4 ? ` · ••••${esc(d.last4)}` : ""}</span></div>`; }).join("");
 
     return `<div class="ixv" data-i18n><div class="top"><h1>Integrações</h1><span class="pill"><i class="ti ti-lock"></i><span>Só Jefferson e Alex veem esta aba</span></span>${LIVE ? "" : `<span class="pill a">Modo demo: os testes rodam só no Desk publicado</span>`}${IX.err ? `<span class="pill r">${esc(IX.err)}</span>` : ""}<button class="btn sm ghost" data-act="ixload"><i class="ti ti-refresh"></i><span>Atualizar</span></button></div>
-      ${tokBox}<div class="ixgrid">${cMax}${cGh}${cWh}</div>
+      ${tokBox}${guide}<div class="ixgrid">${cMax}${cGh}${cWh}</div>
       <div class="panel" style="margin-top:16px"><h3><i class="ti ti-stack-2"></i><span>Fila do Max</span>${pend ? `<span class="pill a">${pend} na fila</span>` : ""}<button class="btn sm" data-act="ixadd" style="margin-left:auto"><i class="ti ti-plus"></i><span>Novo pedido</span></button></h3>${add}
         <div class="tbw"><table class="tb ixjobs"><thead><tr><th>Pedido</th><th>Ficha</th><th>Status</th><th>Criado</th><th>Entregue</th><th>Resultado</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="7"><div class="empty">Nenhum pedido ainda. O Claude põe os pedidos aqui; o Alex e o Jefferson também podem.</div></td></tr>`}</tbody></table></div></div>
       <div class="aigrid" style="margin-top:16px"><div class="panel"><h3><i class="ti ti-book-2"></i><span>Kit do Max</span><button class="btn sm ghost" data-act="ixcopy" data-t="ixkit" style="margin-left:auto"><i class="ti ti-copy"></i><span>Copiar</span></button></h3>
-        <div class="note" style="margin:0 0 10px">Mande este texto e o token para quem cuida do Max. Ele configura o Max para seguir estes passos.</div><pre class="ixpre" id="ixkit">${esc(kit)}</pre></div>
+        <div class="note" style="margin:0 0 10px">Referência das chamadas. A mensagem pronta para o Max aparece quando você gera o token.</div><pre class="ixpre" id="ixkit">${esc(kit)}</pre></div>
         <div class="panel"><h3><i class="ti ti-activity"></i><span>Atividade</span></h3>${logs || `<div class="empty">Nada ainda.</div>`}</div></div></div>`;
   }
 
@@ -1375,6 +1410,7 @@ Regras: de 1 a 30 arquivos por entrega, até 2 MB no total. Caminho só com letr
       IX.token = { name: d.n, token: r.token }; await ixLoad(); renderMain(); window.scrollTo(0, 0);
     },
     ixtokok() { IX.token = null; renderMain(); },
+    ixguide() { const sec = IX.secrets, G = (IX.ints.github || {}).config || {}; const all = !!sec.max_token && ixMax()[2] === "ok" && !!G.repo && (IX.ints.github || {}).status === "ok"; IX.guide = !(IX.guide == null ? !all : IX.guide); renderMain(); },
     async ixdel(d) {
       if (!confirm(d.n === "max_token" ? "Apagar o token do Max? O Max perde o acesso na hora." : "Apagar o token do GitHub? O Max não consegue mais gravar no GitHub.")) return;
       const r = await ixFn("del_secret", { name: d.n }); if (r.error) toast(r.error); await ixLoad(); renderMain();
